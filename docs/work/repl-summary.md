@@ -1,79 +1,105 @@
 # repl-summary: show a summary of the log when the REPL starts
 
-First step of the REPL overhaul; TODO #10 (`add`) follows as its own unit.
-
 ## Intent
 
 ### Goal
-When `ox <file>` loads a log, it prints a summary made of a few `rich` panels laid out side by
-side, then shows the usual `ox>` prompt. Each panel is the output of a plugin. A config file
-chooses the panels, lists the movements to track, and can turn the summary off.
+When `ox <file>` loads a log, it prints a summary made of a few `rich` panels laid out side by side, then shows the
+usual `ox>` prompt. Each panel is the output of a plugin command. The summary is itself a builtin plugin, `summary`,
+configured from the log with an `@plugin` directive that takes a config string, as Beancount's `plugin` does:
+
+```
+@plugin "summary" "{
+  'enabled': True,
+  'panels': [
+    'sessions -n 5',
+    'movements -m squat,bench-press,deadlift --sort last',
+    'srpe -o acwr -n 1',
+  ],
+}"
+```
 
 ### Why
-- Today, opening the log shows only a load count. Seeing where training stands (recent sessions,
-  when a key lift was last trained, training load, weight trend, e1RM) means running several
-  plugins by hand every time.
-- We considered a full-screen dashboard (persistent panes, a form for `add`, live reload) and
-  set it aside for now. It is several times the code, harder to test, and needs layouts for
-  narrow terminals. A summary printed once with `rich` (already a dependency) gives most of the
-  value. If it keeps feeling like it should stay on screen, that is the case for a full-screen
-  version later, and the panels carry over because they are plugins.
+- Today, opening the log shows only a load count. Seeing where training stands (recent sessions, when a key lift was
+  last trained, training load, weight trend) means running several plugins by hand every time. `add` now writes
+  sessions from the REPL, so the REPL is where you start a training day, and it should open on where things stand.
+- We considered a full-screen dashboard (persistent panes, a form for `add`, live reload) and set it aside. It is
+  several times the code, harder to test, and needs layouts for narrow terminals. A summary printed once with `rich`
+  (already a dependency) gives most of the value. If it keeps feeling like it should stay on screen, that is the case
+  for a full-screen version later, and the panels carry over because they are plugins.
+- Config in the log, not beside it: the log is the source of truth (SPEC "Core Principles"), the settings travel with
+  it, and lint and the LSP can check them while you edit. Beancount configures its plugins the same way.
 
 ### Constraints
-- **Every panel is a plugin.** This keeps to the convention that all analysis features are
-  plugins: a panel is a plugin name plus an argument string, parsed by the existing
-  `parse_plugin_args`, the same as typing it at the prompt. User plugins can be panels too.
-- **Config lives outside the `.ox` file.** Tracked movements and panel choices go in a config
-  file, not new `.ox` syntax. Adding syntax to the format is a decision we're putting off for now.
-- **No new dependencies.** Read the config as TOML with `tomllib` (standard library in 3.12),
-  and lay out the panels with `rich`.
-- **Records, never prescribes** (SPEC non-goal "Not a workout planner or coach"). A panel may say
-  "deadlift last trained 12 days ago", never "train deadlift today".
-- **One panel can't break startup.** A panel whose plugin fails, or has no data (no weigh-ins,
-  no sRPE), shows a short message in its place, and the REPL still starts.
+- **Every panel is a plugin command:** a plugin name plus an argument string, parsed by `parse_plugin_args`, exactly
+  as typed at the prompt. User plugins can be panels too.
+- **The smallest grammar change that works.** `@plugin` gains an optional second string, the config. No new
+  directive or block. The config is opaque to ox: each plugin parses its own, and it reaches the plugin through the
+  log, so `PluginContext` stays `(db, log)`.
+- **No new dependencies.** `ast.literal_eval` reads the config; `rich` lays out the panels.
+- **Records, never prescribes** (SPEC non-goal "Not a workout planner or coach"). A panel may say "deadlift last
+  trained 12 days ago", never "train deadlift today".
+- **One panel can't break startup.** A panel that fails or has no data shows as an empty panel, and the REPL starts.
 - Fast enough to go unnoticed: the panels query the in-memory DB that is already built.
 
 ### Panels (initial set, not all required)
-Two new builtins, grouped by what one row is, so each is also worth running by hand at the
-prompt rather than existing only for the summary:
-- **`movements`** (new): one row per movement with sessions, total reps and last-trained date;
-  sortable (`--sort reps`, `--sort last`), limited (`-n`), and filtered to named movements. This
-  covers "most reps", "last trained" and the tracked-movement view in one plugin.
-- **`sessions`** (new): one row per session (date, name, movement count, sRPE), `-n` for the
-  most recent. It could later filter by name or date range.
+Two new builtins, grouped by what one row is, so each is worth running by hand at the prompt rather than existing
+only for the summary:
+- **`movements`** (new): one row per movement with sessions, total reps and last-trained date; sortable
+  (`--sort reps`, `--sort last`), limited (`-n`), and filtered to named movements. This covers "most reps", "last
+  trained" and the tracked-movement view in one plugin. `TrainingLog.movement_index()` already gives each movement's
+  last date and its order.
+- **`sessions`** (new): one row per session (date, name, movement count, sRPE), `-n` for the most recent.
 
 Existing plugins as panels:
-- sRPE: recent load, ACWR (`srpe`, possibly a new compact output mode)
+- sRPE: recent load, ACWR (`srpe`, with a new `-n` to keep the last rows)
 - Weight: latest weigh-in and trend (`weighin -o stats`)
-- e1RM for the tracked movements (`e1rm`)
-
-The spec decides which existing-plugin panels ship in this unit and in what shape.
 
 ### Out of scope
 - A full-screen dashboard, persistent panes, live reload on file change.
-- The `add` command (TODO #10).
-- Any `.ox` syntax for configuration.
+- Config for other plugins: the directive carries a config for any plugin name, but only `summary` reads one here.
+- A user-level config file (e.g. `~/.config/ox/`).
+- An e1RM panel (decision 7).
 - Recommendations or planning output.
 
 ### SPEC sections touched
-- "What works today": the CLI bullet gains the startup summary and the config file.
-- New cross-cutting decision: ox gains its first config file. Where it lives and its format belong
-  in `SPEC.md`, since later features (e.g. #10's append target) will use it.
+- "Core Principles": none changed; config in the log follows "Plain text is the source of truth".
+- "Non-Goals": "No proprietary format extensions". The config string is a Python literal inside an ordinary quoted
+  string, readable with no tooling; the spec confirms it stays within this.
+- New cross-cutting decision for `SPEC.md`: plugins are configured from the log with `@plugin "<name>" "<config>"`,
+  and the config string is the plugin's own to parse. Later plugins configure the same way.
+- `STATUS.md` "Done": the CLI bullet gains the summary; builtins gain `summary`, `movements`, `sessions`.
+
+### Decisions (intent review, 2026-11-17)
+1. **Config lives in the log, through `@plugin`.** `@plugin "<x>" ["<config>"]`: a first argument ending in `.py`
+   loads a file, as today; any other is the name of a plugin (builtin or user) being configured. Loading and
+   configuring are separate lines. Chosen over an `ox.toml` beside the log (settings split from the log they describe)
+   and over a new `@summary` block (more grammar for one feature).
+2. **The config string is a Python literal read with `ast.literal_eval`,** multi-line allowed, as Beancount plugins
+   do. Inner strings use single quotes. `summary` takes a dict, so it can grow keys: `enabled` (`False`: nothing at
+   startup, the `summary` command still prints) and `panels` (a list of commands). No directive means the default
+   panels.
+3. **The summary is a builtin plugin, `summary`.** It keeps "all analysis features are plugins" true for the summary
+   itself, and the REPL's `summary` command is an ordinary plugin call.
+4. **No `tracked_movements` setting.** Tracked movements are written into a panel's args
+   (`movements -m squat,deadlift`), so a panel is exactly a command you could type.
+5. **Errors show as empty panels.** A panel that names an unknown plugin, has bad args or returns no rows shows as
+   empty. Lint and the LSP report the unknown name, bad args and an unparsable config while you edit, so the summary
+   doesn't need to.
+6. **`reload` does not reprint the summary.** `add` reloads after every append, and the panels would follow each
+   session logged. `reload` picks up config changes by re-parsing the log; type `summary` to see them.
+7. **No e1RM panel in this unit.** `e1rm` takes one movement and lists every `^rm` day; a "latest e1RM per tracked
+   lift" panel needs a multi-movement mode, which gets a TODO item.
 
 ### Open questions (🟡 Proposed)
-1. 🟡 **Config location.** `ox.toml` next to the root `.ox` file, so tracked movements travel with
-   the log they describe. The alternative, a user-level `~/.config/ox/config.toml` (XDG), suits
-   preferences like turning the summary off but splits settings from the log. Proposed: per-log
-   `ox.toml` only, for now.
-2. 🟡 **No config file.** The summary shows a default panel set. Tracked movements default to the
-   most-trained movements.
-3. 🟡 **Config shape.** `summary.enabled`, `summary.panels` as a list of `{plugin, args}`, and
-   top-level `tracked_movements`. How tracked movements reach a plugin is open: written into a
-   panel's `args` (`movements --only squat,deadlift`), or plugins receive the config through
-   `PluginContext`. The spec settles which.
-4. 🟡 **A `summary` command** in the REPL prints the summary again (e.g. after `reload`).
-5. 🟡 **Config errors** (bad TOML, an unknown plugin name) are reported once at startup and the
-   REPL still starts.
+1. 🟡 **Default panels** (no directive, or no `panels` key). To settle by iterating on real output. Starting point:
+   `sessions -n 5`, `movements --sort sessions -n 8`, `srpe -o acwr -n 1`, `weighin -o stats`, with default panels
+   that have no data left out.
+2. 🟡 **A plugin that raises at runtime.** Lint can't see it. Proposed: a dim `error: <ExceptionType>` in the panel,
+   not a plain empty panel, so a bug in a user plugin isn't silent.
+3. 🟡 **The same name configured twice.** Proposed: the first directive wins, lint flags the rest.
+4. 🟡 **Multi-line config strings in the grammar.** `quoted_string` is single-line; the config gets its own token
+   that allows newlines. An unclosed quote then swallows the rest of the file as one parse error at the directive.
+   VSCode's TextMate grammar and micro's `syntax/ox.yaml` each need a multi-line region for it.
 
 ## Spec
 
