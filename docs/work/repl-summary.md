@@ -41,18 +41,9 @@ configured from the log with an `@plugin` directive that takes a config string, 
 - **One panel can't break startup.** A panel that fails or has no data shows as an empty panel, and the REPL starts.
 - Fast enough to go unnoticed: the panels query the in-memory DB that is already built.
 
-### Panels (initial set, not all required)
-Two new builtins, grouped by what one row is, so each is worth running by hand at the prompt rather than existing
-only for the summary:
-- **`movements`** (new): one row per movement with sessions, total reps and last-trained date; sortable
-  (`--sort reps`, `--sort last`), limited (`-n`), and filtered to named movements. This covers "most reps", "last
-  trained" and the tracked-movement view in one plugin. `TrainingLog.movement_index()` already gives each movement's
-  last date and its order.
-- **`sessions`** (new): one row per session (date, name, movement count, sRPE), `-n` for the most recent.
-
-Existing plugins as panels:
-- sRPE: recent load, ACWR (`srpe`, with a new `-n` to keep the last rows)
-- Weight: latest weigh-in and trend (`weighin -o stats`)
+### Panels
+The panels and the plugins behind them are decisions 8–12 (intent review, 2026-11-18). Each panel is a plugin worth
+running by hand at the prompt, not one that exists only for the summary.
 
 ### Out of scope
 - A full-screen dashboard, persistent panes, live reload on file change.
@@ -60,6 +51,8 @@ Existing plugins as panels:
 - A user-level config file (e.g. `~/.config/ox/`).
 - An e1RM panel (decision 7).
 - Recommendations or planning output.
+- A planned week compared with what was done. It may come back as a broader cycle plan (8–12 weeks) to compare
+  against, as its own unit.
 
 ### SPEC sections touched
 - "Core Principles": none changed; config in the log follows "Plain text is the source of truth".
@@ -90,10 +83,40 @@ Existing plugins as panels:
 7. **No e1RM panel in this unit.** `e1rm` takes one movement and lists every `^rm` day; a "latest e1RM per tracked
    lift" panel needs a multi-movement mode, which gets a TODO item.
 
+### Decisions (intent review, 2026-11-18)
+Evidence: the author's own log (about 2 years, 600+ sessions; sRPE on nearly every named session since April 2026,
+never on single-line entries). Session names already sort sessions by type (`bjj-*`, `swim-*`, `run-*`, `upper-*`,
+`lower-*`), and named sessions repeat with a fixed set of movements. Movements trained more than 100 times have gone
+months untouched, and some qualities (grip) carried on under new movement names, so staleness per movement alone is
+noisy.
+
+8. **Load panel: rolling 7 days, plus a weighted short week.** The current calendar week so far is shown scaled to a
+   full week, next to the rolling 7-day total, against the recent average and the range since sRPE began. No
+   comparison by matching weekdays. A raw week-to-date total looks light early in the week (on a Wednesday the
+   author's log showed under half a normal week).
+9. **Recent sessions panel: what changed since the previous session of the same name.** The last few sessions, each
+   with per-movement changes against the previous session with that name (load, reps, sets, duration, distance).
+   The panel shows the deltas and gives no verdict: one change can raise volume and lower intensity at once (60lb
+   3x5 to BW 3x10). Sessions with no comparable numbers (BJJ) show rolls and sRPE instead. Matching by name works
+   because named sessions repeat.
+10. **Skill maintenance panel, per movement and per skill family.** Counts over a short and a long window, last
+    date, and the usual gap between sessions, sorted so "often before, rarely lately" comes first. Skill families
+    come from movement tags, so swapping one exercise for another in the same family doesn't read as neglect.
+    It records the pattern; it sets no targets (SPEC non-goal "Not a workout planner or coach").
+11. **Training mix panel, by category.** Sessions are categorized by session name, with movement tags as the fallback
+    for single-line entries, which have no name. Effort can be counted as sRPE AU, time, or session count. The
+    measure, the mapping from names to categories, and the windows are left to that plugin's own intent and spec.
+12. **Recent BJJ skills panel.** The latest `skill:` entries with their notes. For skill development these say more
+    than a load number.
+13. **The panels' plugins come first, in their own units, and this unit only arranges them.** Order: config through
+    `@plugin` (decisions 1–2, split out of this unit because `mix` needs a config as well); shared time windows
+    (`--since 8w`); `movements`; `mix`; the `srpe` load output; `progress`; then this unit. This replaces the
+    `movements` and `sessions` builtins the 2026-11-17 intent listed under "Panels". The author's log is migrated
+    to `@movement` definitions with skill-family tags before `movements` and `mix` are built.
+
 ### Open questions (🟡 Proposed)
-1. 🟡 **Default panels** (no directive, or no `panels` key). To settle by iterating on real output. Starting point:
-   `sessions -n 5`, `movements --sort sessions -n 8`, `srpe -o acwr -n 1`, `weighin -o stats`, with default panels
-   that have no data left out.
+1. 🟡 **Default panels** (no directive, or no `panels` key). To settle by iterating on real output, starting from the
+   panels of decisions 8–12, with default panels that have no data left out.
 2. 🟡 **A plugin that raises at runtime.** Lint can't see it. Proposed: a dim `error: <ExceptionType>` in the panel,
    not a plain empty panel, so a bug in a user plugin isn't silent.
 3. 🟡 **The same name configured twice.** Proposed: the first directive wins, lint flags the rest.
@@ -102,6 +125,9 @@ Existing plugins as panels:
    VSCode's TextMate grammar and micro's `syntax/ox.yaml` each need a multi-line region for it.
 
 ## Spec
+
+> **Stale.** Written for the earlier `ox.toml` intent. It is replaced by intent decisions 1–2 (config through
+> `@plugin`) and 8–13 (panels, prerequisite units), and gets rewritten once those units are done.
 
 ### Changes
 - **`src/ox/config.py` (new):** finds and reads `ox.toml`, returns a typed config plus a list of
