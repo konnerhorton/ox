@@ -103,9 +103,11 @@ noisy.
     date, and the usual gap between sessions, sorted so "often before, rarely lately" comes first. Skill families
     come from movement tags, so swapping one exercise for another in the same family doesn't read as neglect.
     It records the pattern; it sets no targets (SPEC non-goal "Not a workout planner or coach").
+    Where the groups come from is superseded by decision 15.
 11. **Training mix panel, by category.** Sessions are categorized by session name, with movement tags as the fallback
     for single-line entries, which have no name. Effort can be counted as sRPE AU, time, or session count. The
     measure, the mapping from names to categories, and the windows are left to that plugin's own intent and spec.
+    How a category is found is superseded by decision 16.
 12. **Recent BJJ skills panel.** The latest `skill:` entries with their notes. For skill development these say more
     than a load number.
 13. **The panels' plugins come first, in their own units, and this unit only arranges them.** Order: config through
@@ -113,6 +115,23 @@ noisy.
     (`--since 8w`); `movements`; `mix`; the `srpe` load output; `progress`; then this unit. This replaces the
     `movements` and `sessions` builtins the 2026-11-17 intent listed under "Panels". The author's log is migrated
     to `@movement` definitions with skill-family tags before `movements` and `mix` are built.
+
+### Decisions (after migrating the author's log, 2026-11-19)
+Evidence: tagging all 117 movements in the author's log. A third grouping (category, family and tags) was too much
+to maintain; most families repeated the name (`l-sit-*`, `dip-*`) or the other tags. The log now names movements
+base, then equipment, then variant (`squat-zercher`, `dip-ring`), gives each movement one plain category tag, and
+keeps family tags only where names can't group.
+
+14. **The tooling assumes no tag or naming convention.** Every grouping a plugin uses (categories, skill groups) is
+    a list of tags or name patterns (`l-sit*`) in that plugin's config, through `@plugin` (decisions 1–2). So the
+    config must hold lists, not only scalar settings. The author's conventions stay in the author's log.
+15. **Skill maintenance groups come from config** (amends decision 10): each group is tags or name patterns. The watch
+    list may include movements outside any `skill` category (the author's swimming and sprints are conditioning).
+16. **Training mix categories come from config** (amends decision 11): a list of category tags. A movement matching
+    none or more than one gets a warning, not a guess. Session-name mapping is left to `mix`'s own intent.
+17. **The `training` view drops movement entries that have no sets** (it inner-joins `sets`). The author's 90
+    `bjj-skill` entries are notes only, so `mix` and the BJJ skills panel (decision 12) must not read only that view.
+    Settle the fix (a left join, or a separate count) in the `mix` unit.
 
 ### Open questions (🟡 Proposed)
 1. 🟡 **Default panels** (no directive, or no `panels` key). To settle by iterating on real output, starting from the
