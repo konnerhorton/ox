@@ -1,5 +1,14 @@
 # Unreleased
 
+- **See what you've stopped training: `movements`.** One row per movement with its training days over the last 4
+  weeks and 6 months, the last date you trained it, the days since, and its usual gap between training days. Rows
+  sort so that what you trained often before and rarely lately comes first. `-m` picks movements by name, pattern
+  (`swim*`) or tag (`tag:skill`); `--short` and `--long` change the windows; `--sort` and `-n` order and trim the
+  rows. Configure it from your log with a `watch` list of the movements to show and `groups` to report together:
+  `@plugin "movements" "{'watch': ['tag:skill'], 'groups': {'grip': ['tag:grip']}}"`, then `movements --by
+  group`. Sessions with only a note count, and so do single-line entries. See "movements" in the plugin docs.
+- **Plugin tables can carry warnings.** Return `TableResult(columns, rows, warnings=(...))` and each warning
+  prints in yellow above the table, even when it has no rows.
 - **Limit a report to a time window.** `volume`, `e1rm`, `srpe` and `weighin` take `-s/--since` and `--until`:
   a count and unit counted back from today (`30d`, `8w`, `6m`, `1y`) or a date (`2026-01-01`). Both ends are
   inclusive, and either works alone: `volume -m squat -s 8w`, `e1rm -m squat --since 2025-01-01 --until

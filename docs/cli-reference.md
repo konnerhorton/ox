@@ -30,6 +30,7 @@ Invoke a plugin by name. Plugins receive the parsed log plus a SQLite connection
 ox> volume -m squat --bin monthly
 ox> e1rm -m deadlift
 ox> wendler531 -m squat:315,bench:225
+ox> movements --by group
 ```
 
 Typing a plugin's name with no args prints its usage. See [Plugins](plugins.md) for details.

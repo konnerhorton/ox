@@ -231,6 +231,91 @@ ox> formats
 4 row(s)
 ```
 
+### `movements`
+
+How often each movement is trained, lately against before: one row per movement with its training days in a short
+and a long window, the last date it was trained, the days since, and its usual gap. It counts every completed
+session, including single-line entries and entries with no sets (a note only, such as a BJJ class), and counts a
+day once however many sessions hold the movement. Planned sessions (`completed: false`) and dates after today don't
+count.
+
+```
+ox> movements
+ox> movements -m squat-pistol,pullup-ring --short 2w
+ox> movements -m 'tag:skill,swim*'
+ox> movements --by group
+ox> movements --sort last -n 8
+```
+
+| Param | Default | Options |
+|---|---|---|
+| `-m/--movements` | the `watch` list, or every movement | Entries, comma-separated (below); replaces `watch` for this call |
+| `--short` | `4w` | A window ending today: `30d`, `8w`, `6m`, `1y` or a date, as `--since` takes |
+| `--long` | `6m` | The same |
+| `--by` | `movement` | `movement`, `group` (one row per configured group) |
+| `--sort` | `ratio` | `ratio`, `last`, `name`, `short`, `long` |
+| `-n/--limit` | all | Keep the first N rows after sorting |
+
+**Columns:**
+
+- **movement** (or **group**): the row's name.
+- **days 4w**, **days 6m**: the days in each window with a completed session holding the movement. Each is headed
+  with the window as given.
+- **last**: the latest of those days. **since**: days from `last` to today.
+- **usual gap**: the median of the days between consecutive training days over the whole log, not only the long
+  window, so a habit you've stopped still shows its old rhythm. The median, so one layoff doesn't stretch it.
+  Blank with fewer than three training days.
+
+A movement defined with `@movement` but never trained shows with 0 days and blanks.
+
+**Sort.** `ratio`, the default, puts first what was trained often before and rarely lately: days since divided by
+the usual gap, largest first, so 144 days on a 3-day habit comes before 26 days on a 7-day habit. Rows with no
+usual gap follow, oldest `last` first, then rows never trained. The ratio orders the rows and isn't shown.
+`last` is oldest first; `name` is alphabetical; `short` and `long` are most days first. Ties sort by name.
+
+**Entries.** Wherever `movements` takes a list of movements (`-m`, `watch`, a group), each entry is one of:
+
+- `tag:<tag>`: the movements whose `@movement` definition holds that tag. A movement with no definition has no
+  tags.
+- a pattern holding `*`, `?` or `[`, matched against movement names: `swim*`, `front-lever-*`.
+- a movement name.
+
+The names an entry can match are every movement in a completed session plus every `@movement` definition. An entry
+that matches nothing prints a warning above the table.
+
+**Config.** Both keys are optional:
+
+- `watch`: a list of entries, the rows shown by default. Without it, every movement shows.
+- `groups`: a dict from a group name to a list of entries. With `--by group`, each group is one row, trained on a
+  day when any of its movements was, and every column comes from those days. A movement may be in several groups.
+  `watch` and `-m` don't apply to groups.
+
+```
+@plugin "movements" "{
+  'watch': ['tag:skill', 'swim*', 'sprint*'],
+  'groups': {
+    'front-lever': ['front-lever*'],
+    'grip': ['tag:grip', 'wrist-sledge*'],
+  },
+}"
+```
+
+A config problem (not a dict, an unknown key, a key of the wrong type, an entry that matches nothing) prints a
+warning above the table, and the table prints from the rest of the config.
+
+```
+ox> movements
+  movement        days 4w   days 6m   last         since   usual gap
+ ────────────────────────────────────────────────────────────────────
+  oh-press-kb     0         0         2026-04-10   225     3
+  deadlift        1         4         2026-10-26   26      7
+  pullup-ring     4         4         2026-11-20   1       2
+  bjj-skill       2         2         2026-11-17   4
+  squat-zercher   0         0
+
+5 row(s)
+```
+
 ## Loading Plugins
 
 Plugins come from two sources:
@@ -297,6 +382,7 @@ Avoid naming a plugin the same as a built-in REPL command (`query`, `tables`, `r
 Export a `register()` function returning the plugin's descriptor, a dict. A file registers one plugin. (A list
 holding one descriptor also works; a file whose `register()` returns several isn't loaded, and the REPL says so.)
 Each plugin function receives a `PluginContext` as its first argument and returns a `TableResult`, `TextResult`, or `PlotResult`.
+A `TableResult` may carry `warnings`, a tuple of strings, each printed in yellow above the table.
 
 ```python
 from ox.plugins import PluginContext, TableResult, TextResult, PlotResult
@@ -308,6 +394,9 @@ def my_plugin(ctx: PluginContext, movement: str, unit: str = "lb"):
         (movement,),
     ).fetchall()
     return TableResult(["date", "total_reps"], rows)
+
+    # A table may carry warnings, printed in yellow above it:
+    # return TableResult(columns, rows, warnings=("'x' matches no movement",))
 
     # Or return TextResult("generated .ox content")
     # Or return PlotResult(["line1", "line2", ...])

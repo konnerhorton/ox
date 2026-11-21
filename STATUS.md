@@ -1,6 +1,6 @@
 # Status
 
-**Next:** `movements`, the next unit `repl-summary` depends on (its decision 13).
+**Next:** `mix`, the next unit `repl-summary` depends on (its decision 13).
 
 Last checkpoint: 2, after time-windows, 2026-11-21, `70fa26c`.
 
@@ -16,9 +16,9 @@ None.
 - **Template blocks** (`@template`): the grammar parses them, nothing processes them, and `format:` has no
   link to them (TODO #6).
 - **`repl-summary`** (branch; intent rewritten, spec predates the rewrite): a summary of `rich` panels when
-  the REPL starts. Parked until its prerequisite units are merged (decision 13: `movements`, `mix`, `srpe` load
-  output, `progress`; `plugin-config` and time windows are done). The author's log is migrated to tagged `@movement`
-  definitions, which those units were waiting on.
+  the REPL starts. Parked until its prerequisite units are merged (decision 13: `mix`, `srpe` load output,
+  `progress`; `plugin-config`, time windows and `movements` are done). The author's log is migrated to tagged
+  `@movement` definitions, which those units were waiting on.
 
 ## Done
 
@@ -26,7 +26,9 @@ None.
   entries, weigh-ins, notes, stored queries, `@include`, `@movement`, `@plugin`; weight, duration and
   distance as per-set fields; first-class `srpe:`; `to_ox()` round-trip.
 - **Data and analysis:** in-memory SQLite layer; plugin system with builtins `volume`, `e1rm`, `weighin`,
-  `srpe`, `wendler531`, `formats` (checks `format:` against its vocabulary); plots through `ox.plot`.
+  `srpe`, `wendler531`, `formats` (checks `format:` against its vocabulary), `movements` (training frequency,
+  short-term against long-term, per movement or configured group); table results may carry warnings; plots
+  through `ox.plot`.
 - **Plugin config:** `@plugin "<name>" "<config>"` (or a config after a `.py` path), a Python literal read by
   `ctx.log.plugin_config(name)`; one plugin per file; lint, LSP and highlighting.
 - **Time windows:** `-s/--since` and `--until` on `volume`, `e1rm`, `srpe`, `weighin`, parsed by `time_window`
