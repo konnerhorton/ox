@@ -330,6 +330,8 @@ def show_plugin_list():
 def render_result(result):
     """Render a plugin result to the console."""
     if isinstance(result, TableResult):
+        for warning in result.warnings:
+            console.print(warning, style="yellow", markup=False)
         if not result.rows:
             console.print("[yellow]No results.[/yellow]\n")
             return

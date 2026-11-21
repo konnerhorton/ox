@@ -40,7 +40,7 @@ What's built, what's open and what's next: [`STATUS.md`](STATUS.md).
 ## Plugins
 
 - **Every analysis feature is a plugin,** builtin or user. A plugin receives the parsed log and its database and
-  returns a table, text or a plot.
+  returns a table, text or a plot. A table may carry warnings, which print above it.
 - **One file registers one plugin.** `@plugin "<file>.py"` loads it, relative to the `.ox` file that holds it.
 - **Plugins are configured from the log:** `@plugin "<name>" "<config>"`, or `@plugin "<file>.py" "<config>"` on the
   line that loads it. The config is a Python literal (it may span lines; inner strings use single quotes) that ox
