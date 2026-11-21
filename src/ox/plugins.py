@@ -6,7 +6,7 @@ one plugin. Each plugin receives a PluginContext
 and returns a TableResult, TextResult, or PlotResult.
 
 Discovery sources (loaded in order):
-1. Built-in plugins (volume, e1rm, weighin, wendler531, srpe)
+1. Built-in plugins (volume, e1rm, weighin, wendler531, srpe, formats, movements)
 2. @plugin directives in .ox files
 
 A log configures a plugin with `@plugin "<name>" "<config>"`, or on the line
@@ -219,9 +219,9 @@ def _resolve_configs(
 
 def _load_builtins() -> None:
     """Load plugins that ship with ox."""
-    from ox.builtins import e1rm, formats, srpe, volume, weighin, wendler531
+    from ox.builtins import e1rm, formats, movements, srpe, volume, weighin, wendler531
 
-    for mod in (volume, e1rm, weighin, wendler531, srpe, formats):
+    for mod in (volume, e1rm, weighin, wendler531, srpe, formats, movements):
         _register_descriptors(mod.register(), f"builtin:{mod.__name__}")
 
 
