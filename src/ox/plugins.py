@@ -41,8 +41,11 @@ class PluginContext:
 
 @dataclass(frozen=True, slots=True)
 class TableResult:
+    """A table, and any warnings to print above it (one line each)."""
+
     columns: list[str]
     rows: list[tuple]
+    warnings: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
