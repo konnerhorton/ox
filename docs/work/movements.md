@@ -199,8 +199,8 @@ Golden values use `today = 2026-11-21`. Windows: `4w` starts 2026-10-25, `6m` st
 2. **`--short 2w`:** the column is headed `days 2w`, and the values are pullup-ring 4, bjj-skill 2, the rest 0.
 3. **Usual gap:** gaps of 4 and 5 days give `4.5`; two training dates give a blank.
 4. **Sorts:** `--sort last` → oh-press-kb, deadlift, bjj-skill, pullup-ring, squat-zercher. `--sort name` is
-   alphabetical. `--sort short` → pullup-ring, bjj-skill, then deadlift, oh-press-kb, squat-zercher (0 each, by
-   name). `--sort x` raises `ValueError`.
+   alphabetical. `--sort short` → pullup-ring (4), bjj-skill (2), deadlift (1), then oh-press-kb and squat-zercher
+   (0 each, by name). `--sort x` raises `ValueError`.
 5. **Watch:** with config `{'watch': ['tag:skill', 'deadlift']}`, the rows are deadlift, pullup-ring, bjj-skill.
    `-m 'oh-press*,squat-zercher'` gives oh-press-kb and squat-zercher, ignoring `watch`.
 6. **Groups:** with `{'groups': {'pull': ['tag:pull'], 'lifts': ['deadlift', 'oh-press*'], 'empty': ['nothing*']}}`,
@@ -227,3 +227,96 @@ Golden values use `today = 2026-11-21`. Windows: `4w` starts 2026-10-25, `6m` st
     `movements --short 8x` prints the red error naming `--short`, and the REPL carries on.
 12. **`example.ox` and `advanced.ox`:** `movements` runs on each with no config and returns a row per movement.
 13. Full test suite and ruff pass; `TableResult(columns, rows)` with no warnings behaves as before.
+
+## Plan
+
+Four build commits, all on Opus (step 1 is too small to be worth a session on Sonnet, and steps 2–3 are the
+calculation and its edge cases). Steps 1–2 fit one session; start a new one before step 3. Each commit passes
+`uv run pytest` and `uv run ruff check src/ tests/`. The new tests live in `tests/test_movements.py`, except where a
+step names another file; it calls `load_plugins()` before looking up the builtin (CLAUDE.md).
+
+**Fixture.** `tests/test_movements.py` holds the acceptance-criteria log as a string fixture, written to `tmp_path`
+and loaded through `ox.cli.load_log`, so `@movement` tags and `@plugin "movements" "<config>"` go through the real
+path. Tests that vary the config prepend the `@plugin` line. It follows the spec's table, with:
+- `pullup-ring` on 11-16 as a single-line entry (`2026-11-16 T pullup-ring: BW 1x5`; a bare `BW 5` is a syntax
+  error), and two session blocks on 11-18 holding it.
+- `bjj-skill` entries as a note only (`bjj-skill: "guard retention"`), which load as a movement with 0 sets.
+- the planned 11-21 session holding `deadlift`.
+- a completed `deadlift` session on 2026-12-05, after today, to prove spec decision 3 ("dates after today are
+  ignored everywhere"). It changes no golden value.
+
+**Correction to AC 4.** With the default `--short 4w`, `deadlift` has 1 day in the short window (10-26), not 0, so
+`--sort short` gives pullup-ring 4, bjj-skill 2, deadlift 1, then oh-press-kb and squat-zercher (0 each, by name).
+The order the AC states holds; its parenthetical is fixed in the AC in this commit.
+
+### 1. `movements: carry warnings on TableResult and print them` (Opus)
+- `src/ox/plugins.py`: `TableResult` gains `warnings: tuple[str, ...] = ()` (spec decision 9).
+- `src/ox/cli.py`: `render_result` prints each warning with `console.print(w, style="yellow", markup=False)` (as
+  `print_load_summary` does) before the empty-table check, so warnings print before "No results." too.
+- `tests/test_cli.py`: AC 10 (warnings above the table, above "No results.", `[red]` printed literally) and AC 13's
+  last clause (`TableResult(columns, rows)` renders as before, `warnings == ()`).
+
+### 2. `movements: add the movements builtin, one row per movement` (Opus)
+- `src/ox/builtins/movements.py` (new): `movements_report(ctx, movements=None, short="4w", long="6m",
+  by="movement", sort="ratio", limit=None, today=None)`, with a module docstring giving usage, and `register()`.
+  `by` takes only `movement` in this step (`group` arrives in step 3).
+  - Validate first, before any query: both windows, then `by`, `sort` and `limit` (spec decisions 2, 4, 10).
+    `_window(value, flag, today)` calls `time_window(since=value, today=today)` and re-raises its `ValueError` with
+    the leading `--since` replaced by `flag`.
+  - Data: `_training_dates(db, today) -> dict[str, list[date]]` from `SELECT DISTINCT m.name, s.date FROM sessions
+    s JOIN movements m ON m.session_id = s.id WHERE s.completed = 1 AND s.date <= ? ORDER BY s.date` (spec decision
+    11; `DISTINCT` makes two sessions on a day count once). Defined names from `movement_definitions`, tags from
+    `movement_tags` joined to it (decision 8). The names an entry can match are the trained names plus the defined
+    ones (decision 5).
+  - `_match_entry(entry, names, tags) -> set[str]`: `tag:<t>`, a pattern (`*`, `?` or `[`, via
+    `fnmatch.fnmatchcase`), or an exact name. `-m` is split on commas, stripped, empties dropped; each entry that
+    matches nothing adds `'<entry>' matches no movement`. With no `-m`, every name is a row (the `watch` key is step
+    3).
+  - `_stats(dates, short_w, long_w, today)`: counts via `Window.contains`, `last`, `since`, and the usual gap,
+    `statistics.median` of the consecutive gaps with at least 3 dates, else `None`. `_fmt_gap` prints a whole value
+    as an int and anything else with one decimal.
+  - Sorting on the raw values, then formatting blanks as `""` (decisions 1, 4). `ratio`'s key is a tier (has a gap,
+    trained with no gap, never trained), then `-since/gap`, then `last` ascending for the second tier; every sort ends
+    with the name. Columns are headed with the flag values as given (`days 4w`).
+  - `limit` is an `int` param (short `n`, as `weighin`'s `--window` is an int); below 1 raises `ValueError`, and
+    `-n x` raises `int()`'s `ValueError` from `parse_plugin_args`, which `run_plugin` prints in red.
+  - Warnings are deduplicated in order (`dict.fromkeys`) and returned on the `TableResult`.
+  - Params: `movements` (short `m`), `short`, `long`, `by`, `sort`, `limit` (short `n`). No short flag for `short`
+    or `long` (decision 2). `movements` gets name completion from `ox.completion` unchanged: it already completes the
+    segment after the last comma and skips one holding `:`.
+- `src/ox/plugins.py`: `_load_builtins` imports and registers `movements`; the module docstring's builtin list gains
+  it.
+- Tests: AC 1 (the full golden table, including the planned 11-21 and the future 12-05 sessions not counting); AC 2;
+  AC 3 (unit tests of the gap helper: `[d, d+4, d+9]` → `4.5`, two dates → `None`, and `_fmt_gap`); AC 4 (each sort,
+  and `--sort x` naming the accepted values); AC 5's `-m 'oh-press*,squat-zercher'` and an `-m` entry that matches
+  nothing; AC 8's `'tag:nope'` warning through `-m`; AC 9; AC 11 (listed by `plugins`; `parse_plugin_args` on the
+  full flag string, with `--by group` parsed though not yet run; completion after `movements -m squat,` through the
+  existing completer test helper; `run_plugin(ctx, "movements", "--short 8x")` prints the message naming `--short`
+  and returns); AC 12 on `example.ox` and `advanced.ox` (one row per trained-or-defined movement, by a query worked
+  independently of the plugin's).
+
+### 3. `movements: read watch and groups from the log's config` (Opus)
+- `src/ox/builtins/movements.py`:
+  - `_read_config(raw) -> (watch, groups, warnings)`, each decision 7 message word for word: not a dict, unknown
+    key, `watch` not a list of strings, `groups` not a dict, a single group not a list of strings (that group
+    dropped, the rest kept).
+  - `--by movement`: `-m` if given, else `watch` if configured, else every name. `watch` entries that match nothing
+    warn as `-m` entries do.
+  - `--by group`: `-m` raises `ValueError("-m applies to --by movement")`; no groups gives no rows and
+    `no groups configured for movements`; otherwise one row per group in config order, its dates the sorted union of
+    its matched movements' dates, then the same `_stats`, sort and limit. A group entry matching nothing warns with
+    the `group '<name>': ` prefix, and the group still shows with 0 days. The first column is headed `group`.
+- Tests: AC 5's watch case; AC 6 (the golden group table and its one warning); AC 7; AC 8 (each config case gives its
+  message and the table still prints: a list config prints every movement, `{'watch': 'deadlift'}` ignores watch,
+  an unknown key changes nothing else, one bad group among good ones). A warning repeated by two entries appears once
+  (decision 7, last bullet).
+
+### 4. `movements: document the movements builtin, close out` (Opus)
+- `docs/plugins.md`: a `### movements` section after `formats` (flags, columns, sort, config keys, entry syntax, the
+  intent's config example); "Writing a Plugin" says a `TableResult` may carry `warnings`, printed above it.
+- `docs/cli-reference.md`: `movements` where the builtins are listed.
+- Tests: AC 13, the full suite and ruff.
+- Close-out: `CHANGELOG.md` Unreleased (the `movements` plugin and its config; table warnings for user plugins, in
+  the user's words); `STATUS.md` "Next" moves to `mix`, the `repl-summary` line drops `movements` from its
+  prerequisites, and Done's builtin list gains `movements`; `SPEC.md` is already updated (spec commit). Ask what a
+  future session would get wrong and put it in `CLAUDE.md` or memory if anything.
