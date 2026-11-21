@@ -1,17 +1,25 @@
-"""How often each movement is trained, short-term against long-term.
+"""How often each movement or group is trained, short-term against long-term.
 
-One row per movement: the training days in a short and a long window, the last
-date it was trained, the days since, and its usual gap, the median gap between
-its training days over the whole log. Rows sort by days since ÷ usual gap, so
-something trained often before and rarely lately comes first. It counts every
-completed session, including single-line entries and entries with no sets, and
-counts a day once however many sessions hold it.
+One row per movement (or per configured group): the training days in a short
+and a long window, the last date it was trained, the days since, and its usual
+gap, the median gap between its training days over the whole log. Rows sort by
+days since ÷ usual gap, so something trained often before and rarely lately
+comes first. It counts every completed session, including single-line entries
+and entries with no sets, and counts a day once however many sessions hold it.
 
 Usage:
     movements
     movements -m squat-pistol,pullup-ring --short 2w
     movements -m 'tag:skill,swim*'
+    movements --by group
     movements --sort last -n 8
+
+Config (an entry is a movement name, a pattern with `*`, `?` or `[`, or
+`tag:<tag>` for the `@movement` definitions holding that tag):
+    @plugin "movements" "{
+      'watch': ['tag:skill', 'swim*'],
+      'groups': {'grip': ['tag:grip', 'wrist-sledge*']},
+    }"
 """
 
 import statistics
@@ -22,7 +30,8 @@ from ox.plugins import PluginContext, TableResult
 from ox.sql_utils import Window, time_window
 
 SORTS = ("ratio", "last", "name", "short", "long")
-BYS = ("movement",)
+BYS = ("movement", "group")
+CONFIG_KEYS = ("watch", "groups")
 
 
 def _window(value: str, flag: str, today: date) -> Window:
@@ -145,6 +154,42 @@ def _sort_key(sort: str):
     return key
 
 
+def _read_config(
+    raw: object,
+) -> tuple[list[str] | None, dict[str, list[str]], list[str]]:
+    """The `watch` list (None if unset), the groups, and warnings about the config."""
+    warnings: list[str] = []
+    if raw is None:
+        return None, {}, warnings
+    if not isinstance(raw, dict):
+        return None, {}, ["movements config must be a dict; ignored"]
+    for key in raw:
+        if key not in CONFIG_KEYS:
+            warnings.append(f"movements config: unknown key {key!r}")
+
+    def strings(v):
+        return isinstance(v, list) and all(isinstance(x, str) for x in v)
+
+    watch = raw.get("watch")
+    if watch is not None and not strings(watch):
+        warnings.append("movements config: 'watch' must be a list of strings")
+        watch = None
+
+    groups: dict[str, list[str]] = {}
+    raw_groups = raw.get("groups")
+    if raw_groups is not None and not isinstance(raw_groups, dict):
+        warnings.append("movements config: 'groups' must be a dict of lists of strings")
+    elif raw_groups:
+        for name, entries in raw_groups.items():
+            if strings(entries):
+                groups[str(name)] = entries
+            else:
+                warnings.append(
+                    f"movements config: group {str(name)!r} must be a list of strings; ignored"
+                )
+    return watch, groups, warnings
+
+
 def movements_report(
     ctx: PluginContext,
     movements: str | None = None,
@@ -159,18 +204,18 @@ def movements_report(
 
     Args:
         ctx: Plugin context
-        movements: Comma-separated entries: names, patterns with `*`, `?` or
-            `[`, or `tag:<t>` for the definitions holding that tag
+        movements: Comma-separated entries (names, patterns, `tag:<t>`) that
+            replace the config's `watch` list; only with `by="movement"`
         short: The short window (`4w`, `2026-01-01`, ...), ending today
         long: The long window, ending today
-        by: `movement` (one row per movement)
+        by: `movement` (one row per movement) or `group` (one per configured group)
         sort: `ratio` (days since ÷ usual gap, largest first), `last`, `name`,
             `short` or `long`
         limit: Keep the first N rows after sorting
         today: The date windows and gaps count to (default `date.today()`)
 
     Raises:
-        ValueError: A bad window, `by`, `sort` or `limit`
+        ValueError: A bad window, `by`, `sort` or `limit`, or `-m` with `by="group"`
     """
     today = today or date.today()
     short_w = _window(short, "--short", today)
@@ -181,18 +226,34 @@ def movements_report(
         raise ValueError(f"--sort must be one of: {', '.join(SORTS)}")
     if limit is not None and limit < 1:
         raise ValueError("-n/--limit must be at least 1")
+    if movements is not None and by == "group":
+        raise ValueError("-m applies to --by movement")
 
-    warnings: list[str] = []
+    watch, groups, warnings = _read_config(ctx.log.plugin_config("movements"))
     trained = _training_dates(ctx.db, today)
     defined, tags = _definitions(ctx.db)
     names = sorted(set(trained) | set(defined))
 
-    if movements is not None:
-        entries = [e.strip() for e in movements.split(",") if e.strip()]
-        selected = sorted(_match_entries(entries, names, tags, warnings))
+    rows_dates: list[tuple[str, list[date]]] = []
+    if by == "movement":
+        if movements is not None:
+            entries = [e.strip() for e in movements.split(",") if e.strip()]
+        else:
+            entries = watch
+        if entries is None:
+            selected = names
+        else:
+            selected = sorted(_match_entries(entries, names, tags, warnings))
+        rows_dates = [(n, trained.get(n, [])) for n in selected]
+    elif not groups:
+        warnings.append("no groups configured for movements")
     else:
-        selected = names
-    rows_dates = [(n, trained.get(n, [])) for n in selected]
+        for group, entries in groups.items():
+            members = _match_entries(
+                entries, names, tags, warnings, f"group '{group}': "
+            )
+            dates = sorted({d for m in members for d in trained.get(m, [])})
+            rows_dates.append((group, dates))
 
     items = [(n, _stats(d, short_w, long_w, today)) for n, d in rows_dates]
     items.sort(key=_sort_key(sort))

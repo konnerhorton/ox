@@ -253,7 +253,7 @@ def test_bad_limit(ctx, args):
 
 
 def test_bad_by(ctx):
-    with pytest.raises(ValueError, match="movement"):
+    with pytest.raises(ValueError, match="movement, group"):
         run(ctx, "--by x")
 
 
@@ -314,3 +314,132 @@ def test_examples(name):
     result = PLUGINS["movements"]["fn"](ctx)
     assert sorted(names(result)) == sorted(expected)
     assert len(names(result)) == len(set(names(result)))
+
+
+# AC 5 (watch)
+WATCH = "{'watch': ['tag:skill', 'deadlift']}"
+
+
+def test_watch(tmp_path):
+    ctx = make_ctx(tmp_path, WATCH)
+    result = run(ctx)
+    assert names(result) == ["deadlift", "pullup-ring", "bjj-skill"]
+    assert result.warnings == ()
+
+
+def test_m_replaces_watch(tmp_path):
+    ctx = make_ctx(tmp_path, WATCH)
+    assert names(run(ctx, "-m 'oh-press*,squat-zercher'")) == [
+        "oh-press-kb",
+        "squat-zercher",
+    ]
+
+
+def test_watch_entry_matching_nothing_warns(tmp_path):
+    ctx = make_ctx(tmp_path, "{'watch': ['deadlift', 'nope']}")
+    result = run(ctx)
+    assert names(result) == ["deadlift"]
+    assert result.warnings == ("'nope' matches no movement",)
+
+
+# AC 6
+GROUPS = (
+    "{'groups': {'pull': ['tag:pull'], 'lifts': ['deadlift', 'oh-press*'], "
+    "'empty': ['nothing*']}}"
+)
+
+
+def test_groups(tmp_path):
+    result = run(make_ctx(tmp_path, GROUPS), "--by group")
+    assert result.columns[0] == "group"
+    assert result.rows == [
+        ("lifts", 1, 4, "2026-10-26", 26, "7"),
+        ("pull", 4, 4, "2026-11-20", 1, "2"),
+        ("empty", 0, 0, "", "", ""),
+    ]
+    assert result.warnings == ("group 'empty': 'nothing*' matches no movement",)
+
+
+def test_groups_ignore_watch(tmp_path):
+    config = GROUPS[:-1] + ", 'watch': ['deadlift']}"
+    assert names(run(make_ctx(tmp_path, config), "--by group --sort name")) == [
+        "empty",
+        "lifts",
+        "pull",
+    ]
+
+
+def test_movement_in_two_groups(tmp_path):
+    config = "{'groups': {'a': ['deadlift'], 'b': ['dead*', 'tag:pull']}}"
+    rows = {r[0]: r for r in run(make_ctx(tmp_path, config), "--by group").rows}
+    assert rows["a"][2] == 4
+    assert rows["b"][2] == 8
+
+
+# AC 7
+def test_by_group_without_groups(ctx):
+    result = run(ctx, "--by group")
+    assert result.rows == []
+    assert result.warnings == ("no groups configured for movements",)
+
+
+def test_m_with_by_group(tmp_path):
+    with pytest.raises(ValueError, match="^-m applies to --by movement$"):
+        run(make_ctx(tmp_path, GROUPS), "-m deadlift --by group")
+
+
+# AC 8
+ALL = ["oh-press-kb", "deadlift", "pullup-ring", "bjj-skill", "squat-zercher"]
+
+
+@pytest.mark.parametrize(
+    ("config", "warning"),
+    [
+        ("['deadlift']", "movements config must be a dict; ignored"),
+        (
+            "{'watch': 'deadlift'}",
+            "movements config: 'watch' must be a list of strings",
+        ),
+        ("{'watch': [1]}", "movements config: 'watch' must be a list of strings"),
+        ("{'x': 1}", "movements config: unknown key 'x'"),
+    ],
+)
+def test_config_warnings_leave_every_movement(tmp_path, config, warning):
+    result = run(make_ctx(tmp_path, config))
+    assert names(result) == ALL
+    assert result.warnings == (warning,)
+
+
+def test_unknown_key_changes_nothing_else(tmp_path):
+    result = run(make_ctx(tmp_path, "{'x': 1, 'watch': ['deadlift']}"))
+    assert names(result) == ["deadlift"]
+    assert result.warnings == ("movements config: unknown key 'x'",)
+
+
+def test_watch_unknown_tag(tmp_path):
+    result = run(make_ctx(tmp_path, "{'watch': ['tag:nope']}"))
+    assert result.rows == []
+    assert result.warnings == ("'tag:nope' matches no movement",)
+
+
+def test_groups_not_a_dict(tmp_path):
+    result = run(make_ctx(tmp_path, "{'groups': ['a']}"), "--by group")
+    assert result.rows == []
+    assert result.warnings == (
+        "movements config: 'groups' must be a dict of lists of strings",
+        "no groups configured for movements",
+    )
+
+
+def test_one_bad_group_among_good(tmp_path):
+    config = "{'groups': {'bad': 'deadlift', 'lifts': ['deadlift']}}"
+    result = run(make_ctx(tmp_path, config), "--by group")
+    assert names(result) == ["lifts"]
+    assert result.warnings == (
+        "movements config: group 'bad' must be a list of strings; ignored",
+    )
+
+
+def test_repeated_warning_appears_once(tmp_path):
+    result = run(make_ctx(tmp_path, "{'watch': ['nope', 'deadlift', 'nope']}"))
+    assert result.warnings == ("'nope' matches no movement",)
