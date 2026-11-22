@@ -227,8 +227,8 @@ A plugin can take settings from your log: a config, a Python literal in double q
 after the path that loads it. It may span lines; strings inside it use single quotes.
 
 ```
-@plugin "summary" "{'panels': ['sessions -n 5']}"
-@plugin "plugins/mix.py" "{
+@plugin "movements" "{'watch': ['tag:skill']}"
+@plugin "mix" "{
   'categories': ['strength', 'conditioning'],
 }"
 ```

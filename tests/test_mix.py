@@ -310,3 +310,19 @@ def test_examples(name):
     result = PLUGINS["mix"]["fn"](ctx)
     assert result.rows == []
     assert result.warnings == (NO_CONFIG,)
+
+
+# AC 10
+ROOT = Path(__file__).parent.parent
+PUBLISHED = [
+    *sorted((ROOT / "docs").glob("*.md")),
+    ROOT / "README.md",
+    ROOT / "CHANGELOG.md",
+]
+
+
+@pytest.mark.parametrize("path", PUBLISHED, ids=lambda p: p.name)
+def test_published_docs_name_only_shipped_plugins(path):
+    text = path.read_text()
+    for hypothetical in ('@plugin "summary"', "sessions -n", "plugins/mix.py"):
+        assert hypothetical not in text

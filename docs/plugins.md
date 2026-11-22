@@ -316,11 +316,83 @@ ox> movements
 5 row(s)
 ```
 
+### `mix`
+
+How the training in a window split across your categories: one row per category with the days, sessions and sRPE
+load that went to it. It counts every completed session in the window, including single-line entries and entries
+with no sets (a note only, such as a BJJ class). Planned sessions (`completed: false`) don't count. It reports the
+mix and doesn't judge it: there is no target.
+
+```
+ox> mix
+ox> mix --since 4w
+ox> mix --since 2026-09-01 --until 2026-10-31
+```
+
+| Param | Default | Options |
+|---|---|---|
+| `-s/--since` | `8w` | The window's start: `30d`, `8w`, `6m`, `1y` or a date |
+| `--until` | none (no end) | The window's end, in the same forms |
+
+**Columns:**
+
+- **category**: the category, in config order, then `(uncategorized)` when something in the window is in no
+  category, then `(total)`.
+- **days**: the days in the window with a session holding the category.
+- **sessions**: the sessions holding it. A session holds a category when one of its movements is in it, so a
+  mixed session counts under each of its categories, and `days` and `sessions` don't add up to the total row.
+- **AU**: the category's share of the sRPE load (`srpe:` rating × minutes), rounded. A session without `srpe:` adds
+  none, so single-line entries show in `days` and `sessions` but not here.
+- **AU %**: the category's share of the total AU, which does add up to 100 (give or take rounding). Blank when the
+  window has no sRPE.
+
+**Splitting a mixed session.** A session's AU is shared among its movement entries, each counting once: an `upper`
+session with three skill entries and two strength entries gives 60% of its AU to skill and 40% to strength. An
+entry whose movement is in two categories gives half to each. An entry in no category, or a session with no
+movement entries at all, goes to `(uncategorized)`.
+
+**Config.** `categories` is either a list of tags, each a category of the movements whose `@movement` definition
+holds that tag:
+
+```
+@plugin "mix" "{
+  'categories': ['strength', 'power', 'skill', 'conditioning', 'prehab', 'bjj'],
+}"
+```
+
+or a dict from a category name to a list of entries, as `movements` takes them (a name, a pattern, `tag:<tag>`),
+for when your categories don't line up with one tag each:
+
+```
+@plugin "mix" "{'categories': {'strength': ['tag:strength', 'tag:power'], 'bjj': ['bjj-*']}}"
+```
+
+Without `categories`, `mix` shows no rows and a warning saying to configure it. A config problem, an entry that
+matches nothing, a movement in the window that is in no category, and one in more than one category each print a
+warning above the table; the table prints from the rest.
+
+```
+ox> mix --since 2025-01-01
+'kb-dh-swing' is in 2 categories: lower, conditioning
+'kb-tgu' is in no category
+
+  category          days   sessions   AU      AU %
+ ───────────────────────────────────────────────────
+  lower             17     17         4258    38.7
+  upper             15     15         3422    31.1
+  conditioning      18     18         2232    20.3
+  power             8      8          562     5.1
+  (uncategorized)   7      7          515     4.7
+  (total)           39     39         10990   100.0
+
+6 row(s)
+```
+
 ## Loading Plugins
 
 Plugins come from two sources:
 
-1. **Built-ins** — shipped with ox (`volume`, `e1rm`, `weighin`, `wendler531`, `srpe`, `formats`)
+1. **Built-ins** — shipped with ox (`volume`, `e1rm`, `weighin`, `wendler531`, `srpe`, `formats`, `movements`, `mix`)
 2. **`@plugin` directives** — Python files referenced from your `.ox` log
 
 To load a custom plugin, add an `@plugin` directive to your log file. A path ending in `.py` loads that file,
@@ -339,10 +411,11 @@ A plugin can take settings from your log. Put a config after the plugin's name, 
 file:
 
 ```
-@plugin "summary" "{'panels': ['sessions -n 5', 'mix --since 8w']}"
-@plugin "plugins/mix.py" "{
+@plugin "movements" "{'watch': ['tag:skill']}"
+@plugin "mix" "{
   'categories': ['strength', 'conditioning', 'skill'],
 }"
+@plugin "plugins/my_plugin.py" "{'unit': 'kg'}"
 ```
 
 A built-in has no file, so it is configured by name. A user plugin can be configured either way; the name is the
@@ -367,9 +440,9 @@ A plugin reads its config with `ctx.log.plugin_config(name)`, which returns the 
 doesn't configure that plugin:
 
 ```python
-def mix(ctx: PluginContext, since: str = "8w"):
-    config = ctx.log.plugin_config("mix") or {}
-    categories = config.get("categories", [])
+def my_plugin(ctx: PluginContext):
+    config = ctx.log.plugin_config("my_plugin") or {}
+    unit = config.get("unit", "kg")
     ...
 ```
 
