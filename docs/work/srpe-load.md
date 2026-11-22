@@ -82,3 +82,156 @@ ox> srpe -o load
 1. 🟡 **Shape: rows `last 7 days`, `this week so far`, `this week, projected`, `8-week average`, `full weeks`**,
    columns `measure`, `AU`, `note` (e.g. "Thu, 5 of 7 days", "median 862"). To settle against real output, in the
    spec.
+
+## Spec
+
+### Evidence, recomputed for Sunday weeks
+Same log, weeks Sunday–Saturday (decision 5), 2026-04-01 to 2026-11-20. The share of a full week's AU usually done
+by the end of each day, Sun to Sat, is 5 / 23 / 45 / 56 / 78 / 96 / 100 %. The median error of each projection
+against the week's real total:
+
+| through | Sun | Mon | Tue | Wed | Thu | Fri |
+|---|---|---|---|---|---|---|
+| linear (× 7 / days) | 100% | 34% | 16% | 17% | 15% | 17% |
+| by the log's weekday shares | 100% | 43% | 19% | 16% | 9% | 4% |
+
+The shares beat linear from Wednesday on and lose a little on Monday and Tuesday. Sunday says nothing either way
+(little training is done then). Decision 1 holds; decision 3 below replaces its "marked as early on the first day"
+with a rule that depends on the log, not on the weekday.
+
+### Changes
+- **`src/ox/builtins/srpe.py`:**
+  - `-o load`: a new output (decisions 1–8 below). `srpe_report` gains `today: date | None = None`, which is not a
+    param: tests pass it, as with `mix` and `movements`. It goes to `time_window(since, until, today)` and is the
+    default as-of date.
+  - Weeks start on Sunday in every output (intent decision 5): the `weekly` bin's period is the week's Sunday,
+    `weekly-num` uses `%Y-W%U` (Sunday-based week numbers) instead of `%W`, and `monotony` and `strain` bucket
+    Sunday–Saturday.
+  - Only completed sessions count, in every output (intent decision 6); the warning of decision 9.
+- **`tests/test_srpe.py`:** the new tests below; the existing weekly assertions follow the Sunday week.
+- **`docs/plugins.md`** `srpe` section: `load` in the output table and modes, weeks Sunday–Saturday, planned
+  sessions not counted, an `-o load` example and what `--since`/`--until` do to it.
+- **`CHANGELOG.md`** Unreleased: `srpe -o load`; under changes, weekly `srpe` rows, `monotony` and `strain` now run
+  Sunday–Saturday (a weekly row's date moves back a day); `srpe` no longer counts planned sessions, and warns about
+  `srpe:` lines on them.
+- **`STATUS.md`:** Next becomes `progress`; the Done "Data and analysis" bullet mentions `srpe`'s load output.
+- **`SPEC.md`:** unchanged.
+
+### Decisions
+Intent decisions 1–6 hold; these make them exact. "AU" is a completed session's rating × duration in minutes;
+a day's AU is the sum over its sessions.
+
+1. **The as-of date `D`** is `--until`'s date, or today. Only sessions on or before `D` count. A week is Sunday to
+   Saturday; the current week starts on the Sunday `W0` on or before `D`, and `D` is its day `k` (Sunday is 1,
+   Saturday 7).
+2. **Full weeks** are the weeks from Sunday to Saturday that lie wholly in `[S, W0 − 1 day]`, where `S` is
+   `--since`'s date, or the first completed session with `srpe:` on or before `D`. A full week with no AU counts,
+   as 0 (intent decision 3). `--since` doesn't affect the last 7 days or the current week.
+3. **The usual share by day `k`** is, over all full weeks, the AU on their first `k` days divided by their total AU
+   (pooled, so a heavy week weighs more than a light one). The projection is the week so far divided by that
+   share. It is left blank, with a note, when the share is under 25% (the log usually has less than a quarter of
+   its week done by then: in the author's log, Sunday and Monday, where the error is 43% or more), or when the full
+   weeks hold no AU. On day 7 the share is 100% and the projection equals the week so far.
+4. **The 8-week average** is the mean AU of the last 8 full weeks, or of all of them when there are fewer, with
+   the count in the note.
+5. **The median week** is the median AU of all full weeks, with their count, first Sunday and range in the note.
+6. **Rows and columns** (intent open question 1, 🟡 Proposed: to confirm against real output in the test step).
+   Columns `measure`, `AU`, `note`; AU rounded to a whole number with `round`; a blank AU is `None`:
+
+   | measure | AU | note |
+   |---|---|---|
+   | `last 7 days` | AU from `D − 6` to `D` | `<D−6> to <D>` |
+   | `this week so far` | AU from `W0` to `D` | `Sun–<day>, day k of 7`; on a Sunday `Sun, day 1 of 7` |
+   | `this week, projected` | decision 3 | `<share>% usually done by <day>`, or `too early: <share>% usually done by <day>`, or `no full weeks to compare` |
+   | `8-week average` | decision 4 | `range <min>–<max>`, or `<n> weeks, range <min>–<max>` when n < 8 |
+   | `median week` | decision 5 | `<n> weeks from <first Sunday>, range <min>–<max>` |
+
+   `<day>` is the three-letter weekday of `D`; `<share>` is the share × 100, rounded. With no full weeks, the
+   last three rows have a blank AU and the note `no full weeks since <S>`. It fits a panel: about 50 characters
+   wide.
+7. **No data:** with no completed session with `srpe:` on or before `D`, the table has the columns and no rows
+   (as the other outputs do when empty).
+8. **`--bin` is ignored** by `-o load`, as it is by `acwr`, `monotony` and `strain`. `--since` after `--until`
+   fails as `time_window` already makes it.
+9. **The planned-session warning,** on every table output (`table`, `acwr`, `monotony`, `strain`, `load`),
+   empty tables included, whatever the window: `1 planned session has an srpe: line and isn't counted: <date>`,
+   or `<n> planned sessions have an srpe: line and aren't counted: <date>, <date>, <date>`, earliest first, the
+   first three dates and then `…` if there are more. A plot has no warnings
+   (`PlotResult` carries none), so `-o plot` only leaves them out; 🟡 Proposed, rather than adding warnings to
+   `PlotResult` in this unit.
+
+### Golden values
+Fixture `load_log`, AU worked by hand (rating × minutes):
+
+| week (Sun) | sessions | week AU |
+|---|---|---|
+| 2025-02-02 | Mon 02-03 5 × PT40M = 200; Wed 02-05 5 × PT60M = 300; Fri 02-07 5 × PT20M = 100 | 600 |
+| 2025-02-09 | Mon 02-10 5 × PT60M = 300; Thu 02-13 10 × PT60M = 600 | 900 |
+| 2025-02-16 | Thu 02-20 4 × PT75M = 300 | 300 |
+| 2025-02-23 (current) | Mon 02-24 5 × PT60M = 300; Tue 02-25 4 × PT50M = 200; Wed 02-26 6 × PT50M = 300 | |
+
+plus a planned session (`completed: false`) on 2025-02-27 with `srpe: 5 PT60M`.
+
+Each case passes `today` and, where shown, `since`/`until`. A blank AU is `None`.
+
+- **G1: as of Tue 2025-02-25, `--since 2025-02-02`.** `D` = 02-25, `W0` = 02-23, `k` = 3. Full weeks: 02-02 (600),
+  02-09 (900), 02-16 (300). AU by Tue in them: 200 + 300 + 0 = 500 of 1800, a share of 27.8%.
+  - `last 7 days` 800 (02-20 300, 02-24 300, 02-25 200; 02-26 is after `D`), `2025-02-19 to 2025-02-25`
+  - `this week so far` 500, `Sun–Tue, day 3 of 7`
+  - `this week, projected` 500 / (500 / 1800) = 1800, `28% usually done by Tue`
+  - `8-week average` (600 + 900 + 300) / 3 = 600, `3 weeks, range 300–900`
+  - `median week` 600, `3 weeks from 2025-02-02, range 300–900`
+- **G2: as of 2025-02-25, no `--since`.** `S` is the first session, Mon 02-03, so the week of 02-02 isn't full:
+  full weeks 02-09 (900) and 02-16 (300). Share by Tue 300 / 1200 = 25%, exactly the threshold, so shown.
+  - `this week, projected` 500 / 0.25 = 2000, `25% usually done by Tue`
+  - `8-week average` 600, `2 weeks, range 300–900`; `median week` 600, `2 weeks from 2025-02-09, range 300–900`
+- **G3: as of Mon 2025-02-24, `--since 2025-02-02`.** `k` = 2; share by Mon 500 / 1800.
+  - `last 7 days` 600 (02-20, 02-24); `this week so far` 300, `Sun–Mon, day 2 of 7`
+  - `this week, projected` 300 / (500 / 1800) = 1080, `28% usually done by Mon`
+- **G4: as of Sun 2025-02-23, `--since 2025-02-02`.** `k` = 1; share by Sun 0 / 1800.
+  - `last 7 days` 300 (02-20); `this week so far` 0, `Sun, day 1 of 7`
+  - `this week, projected` blank, `too early: 0% usually done by Sun`
+- **G5: as of 2025-02-25, `--since 2025-02-17`.** No week lies wholly in [02-17, 02-22].
+  - `last 7 days` 800 and `this week so far` 500, as G1 (`--since` doesn't affect them)
+  - the last three rows blank, each `no full weeks since 2025-02-17`
+- **G6: as of Sat 2025-03-01, `--since 2025-02-02`.** `k` = 7, share 100%.
+  - `this week so far` 300 + 200 + 300 = 800 (the planned 02-27 session doesn't count), `Sun–Sat, day 7 of 7`
+  - `this week, projected` 800, `100% usually done by Sat`
+- **G7: as of 2025-02-01.** No session on or before `D`: columns, no rows, and the planned-session warning.
+- **G8: the 8-week cap.** Fixture `ten_weeks`: one session each Wednesday from 2025-01-08 to 2025-03-12, rating
+  1, 2, …, 10 with PT100M, so the weeks from Sun 2025-01-05 hold 100, 200, …, 1000 AU. As of Wed 2025-03-19 with
+  `--since 2025-01-05`: `k` = 4, the current week is empty.
+  - `this week so far` 0; `this week, projected` 0, `100% usually done by Wed`
+  - `8-week average` mean(300…1000) = 650, `range 300–1000`
+  - `median week` (500 + 600) / 2 = 550, `10 weeks from 2025-01-05, range 100–1000`
+- **G9: Sunday weeks in the other outputs.** On `srpe_session_log_content` (Mon 03-10 4 × PT30M = 120, Wed 03-12
+  7 × PT45M = 315, Mon 03-17 5 × PT30M = 150), `-b weekly` gives `("2025-03-09", 2, 435.0, 217.5, 315.0)` and
+  `("2025-03-16", 1, 150.0, 150.0, 150.0)`; `monotony` and `strain` weeks are `2025-03-09` and `2025-03-16`. A
+  session on Sun 2025-03-16 is in the week `2025-03-16`. `weekly-num` puts Sat 2025-03-15 in `2025-W10` and Sun
+  2025-03-16 in `2025-W11`.
+- **G10: planned sessions.** On `load_log`, `-b monthly` gives February 2025 as 9 sessions, 2600 AU (the planned
+  session's 300 left out). Every table output's warnings are
+  `("1 planned session has an srpe: line and isn't counted: 2025-02-27",)`. With four planned sessions:
+  `4 planned sessions have an srpe: line and aren't counted: <d1>, <d2>, <d3>, …`, earliest first.
+
+### Acceptance criteria
+1. `srpe -o load` returns a `TableResult` with columns `measure`, `AU`, `note` and the five rows of decision 6, in
+   that order, with the values and notes of G1. (`test_load_g1`)
+2. With no `--since`, the full weeks start at the first Sunday on or after the first session (G2).
+   (`test_load_default_start`)
+3. The projection is shown at a share of exactly 25% (G2) and blank under it (G4). (`test_load_threshold`)
+4. The as-of date is `--until` or today; sessions after it don't count (G1, G3). (`test_load_as_of`)
+5. `--since` limits only the full weeks; with none, the last three rows read `no full weeks since <S>` (G5).
+   (`test_load_since`)
+6. On a week's last day the projection equals the week so far (G6). (`test_load_saturday`)
+7. With no data on or before the as-of date, the table has no rows (G7). (`test_load_empty`)
+8. The 8-week average uses only the last 8 full weeks; the median week uses all (G8). (`test_load_eight_weeks`)
+9. `weekly`, `weekly-num`, `monotony` and `strain` use Sunday–Saturday weeks (G9). (`test_weekly_starts_sunday`,
+   `test_weekly_num_sunday`, `test_monotony_strain_sunday_weeks`)
+10. No output counts a planned session, and every table output carries the warning of decision 9, singular and
+    plural (G10). (`test_planned_not_counted`, `test_planned_warning`)
+11. The existing `srpe` tests pass, with only their weekly expectations moved to Sunday weeks.
+12. `docs/plugins.md` documents `-o load`, Sunday weeks and planned sessions; `CHANGELOG.md` has the entries listed
+    under "Changes".
+13. Checked by eye in the test step: `srpe -o load` on the author's log reads well at a third of a terminal width
+    (decision 6).
