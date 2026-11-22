@@ -27,7 +27,7 @@ from ox.data import (
     TrainingSession,
     WeighIn,
 )
-from ox.completion import ReplCompleter
+from ox.completion import ReplCompleter, _session_name_index
 from ox.db import create_db
 from ox.grammar import LANGUAGE
 from ox.lint import collect_diagnostics
@@ -67,6 +67,9 @@ def build_completer(log: TrainingLog) -> ReplCompleter:
         PLUGINS,
         log.movement_index(),
         [q.name for q in log.queries],
+        session_names=[
+            (n, note) for n, note in _session_name_index(log) if note != "planned"
+        ],
     )
 
 

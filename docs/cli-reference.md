@@ -163,6 +163,8 @@ What Tab offers depends on where the cursor is:
   leaving out flags already on the line. Each shows `required` or its default beside it.
 - **After a movement flag** (`-m`, `--movement`, `--movements`): movement names from the loaded log.
   In a comma-separated list (`wendler531 -m squat:315,dead`), the item after the last comma completes.
+- **After a session flag** (`progress --session`): the names of completed sessions, most recent first, with the
+  date of the last one beside each. A name with a space is inserted quoted (`'upper day'`).
 - **After `query`:** stored query names.
 
 Movement names come from every session and `@movement` definition in the log, most recently trained
