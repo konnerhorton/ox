@@ -554,3 +554,142 @@ def test_monotony_strain_sunday_weeks(srpe_session_log_content, tmp_path, output
         ("2025-03-09", 435.0),
         ("2025-03-16", 150.0),
     ]
+
+
+# --- Load output (spec golden values G1-G8) ---
+
+
+def _load(ctx, today, since=None, until=None):
+    return srpe_report(ctx, output="load", since=since, until=until, today=today)
+
+
+G1_ROWS = [
+    ("last 7 days", 800, "2025-02-19 to 2025-02-25"),
+    ("this week so far", 500, "Sun–Tue, day 3 of 7"),
+    ("this week, projected", 1800, "28% usually done by Tue"),
+    ("8-week average", 600, "3 weeks, range 300–900"),
+    ("median week", 600, "3 weeks from 2025-02-02, range 300–900"),
+]
+
+
+def test_load_g1(load_log):
+    """AC 1, G1."""
+    result = _load(load_log, date(2025, 2, 25), since="2025-02-02")
+    assert isinstance(result, TableResult)
+    assert result.columns == ["measure", "AU", "note"]
+    assert result.rows == G1_ROWS
+    assert result.warnings == ONE_PLANNED
+
+
+def test_load_default_start(load_log):
+    """AC 2, G2: with no --since, the full weeks start on the first Sunday on or
+    after the first session (Mon 02-03), so the week of 02-02 isn't full."""
+    assert _load(load_log, date(2025, 2, 25)).rows == [
+        ("last 7 days", 800, "2025-02-19 to 2025-02-25"),
+        ("this week so far", 500, "Sun–Tue, day 3 of 7"),
+        ("this week, projected", 2000, "25% usually done by Tue"),
+        ("8-week average", 600, "2 weeks, range 300–900"),
+        ("median week", 600, "2 weeks from 2025-02-09, range 300–900"),
+    ]
+
+
+def test_load_threshold(load_log):
+    """AC 3: shown at exactly 25% (G2), blank under it (G4)."""
+    assert _load(load_log, date(2025, 2, 25)).rows[2][1] == 2000
+    assert _load(load_log, date(2025, 2, 23), since="2025-02-02").rows == [
+        ("last 7 days", 300, "2025-02-17 to 2025-02-23"),
+        ("this week so far", 0, "Sun, day 1 of 7"),
+        ("this week, projected", None, "too early: 0% usually done by Sun"),
+        ("8-week average", 600, "3 weeks, range 300–900"),
+        ("median week", 600, "3 weeks from 2025-02-02, range 300–900"),
+    ]
+
+
+def test_load_as_of(load_log):
+    """AC 4: the as-of date is --until or today; later sessions don't count."""
+    later = date(2025, 3, 20)
+    assert (
+        _load(load_log, later, since="2025-02-02", until="2025-02-25").rows == G1_ROWS
+    )
+    assert _load(load_log, date(2025, 2, 24), since="2025-02-02").rows[:3] == [
+        ("last 7 days", 600, "2025-02-18 to 2025-02-24"),
+        ("this week so far", 300, "Sun–Mon, day 2 of 7"),
+        ("this week, projected", 1080, "28% usually done by Mon"),
+    ]
+
+
+def test_load_since(load_log):
+    """AC 5, G5: --since limits only the full weeks."""
+    note = "no full weeks since 2025-02-17"
+    assert _load(load_log, date(2025, 2, 25), since="2025-02-17").rows == [
+        ("last 7 days", 800, "2025-02-19 to 2025-02-25"),
+        ("this week so far", 500, "Sun–Tue, day 3 of 7"),
+        ("this week, projected", None, note),
+        ("8-week average", None, note),
+        ("median week", None, note),
+    ]
+
+
+def test_load_saturday(load_log):
+    """AC 6, G6: on day 7 the projection is the week so far."""
+    rows = _load(load_log, date(2025, 3, 1), since="2025-02-02").rows
+    assert rows[1:3] == [
+        ("this week so far", 800, "Sun–Sat, day 7 of 7"),
+        ("this week, projected", 800, "100% usually done by Sat"),
+    ]
+
+
+def test_load_empty(load_log):
+    """AC 7, G7: nothing on or before the as-of date."""
+    result = _load(load_log, date(2025, 2, 1))
+    assert result.columns == ["measure", "AU", "note"]
+    assert result.rows == []
+    assert result.warnings == ONE_PLANNED
+
+
+@pytest.fixture
+def ten_weeks(tmp_path):
+    """One session each Wednesday 2025-01-08 to 2025-03-12, rating 1..10, PT100M:
+    weeks from Sun 2025-01-05 of 100, 200, ..., 1000 AU."""
+    days = [date(2025, 1, 8) + timedelta(weeks=i) for i in range(10)]
+    content = "\n".join(
+        _session(d.isoformat(), f"{i + 1} PT100M") for i, d in enumerate(days)
+    )
+    return _make_ctx(content, tmp_path)
+
+
+def test_load_eight_weeks(ten_weeks):
+    """AC 8, G8: the average uses the last 8 full weeks, the median all 10."""
+    assert _load(ten_weeks, date(2025, 3, 19), since="2025-01-05").rows == [
+        ("last 7 days", 0, "2025-03-13 to 2025-03-19"),
+        ("this week so far", 0, "Sun–Wed, day 4 of 7"),
+        ("this week, projected", 0, "100% usually done by Wed"),
+        ("8-week average", 650, "range 300–1000"),
+        ("median week", 550, "10 weeks from 2025-01-05, range 100–1000"),
+    ]
+
+
+def test_load_full_weeks_without_au(load_log):
+    """Spec decision 3: no projection when the full weeks hold no AU."""
+    rows = _load(load_log, date(2025, 2, 4), since="2025-01-05").rows
+    assert rows[2:] == [
+        ("this week, projected", None, "no full weeks to compare"),
+        ("8-week average", 0, "4 weeks, range 0–0"),
+        ("median week", 0, "4 weeks from 2025-01-05, range 0–0"),
+    ]
+
+
+def test_load_one_full_week_and_bin_ignored(load_log):
+    rows = _load(load_log, date(2025, 2, 11), since="2025-02-02").rows
+    assert rows[3:] == [
+        ("8-week average", 600, "1 week, range 600–600"),
+        ("median week", 600, "1 week from 2025-02-02, range 600–600"),
+    ]
+    monthly = srpe_report(
+        load_log,
+        bin="monthly",
+        output="load",
+        since="2025-02-02",
+        today=date(2025, 2, 11),
+    )
+    assert monthly.rows == rows

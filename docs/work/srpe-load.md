@@ -298,3 +298,6 @@ Four build commits. Steps 1–2 on Sonnet, then a new session for steps 3–4 on
 ### Notes from the build
 - Step 2: `tests/test_time_windows.py::test_srpe_plot_window` also names weekly labels; they moved from
   `2025-02-10`/`2025-02-17` to `2025-02-09`/`2025-02-16`. `advanced.ox` has no Sunday sessions, so no group changed.
+- Step 3: with a single full week, the notes say `1 week` rather than `1 weeks` (spec decision 6's `<n> weeks`).
+  Two tests beyond the golden cases: full weeks that hold no AU (`no full weeks to compare`, average and median
+  0), and one full week with `--bin` ignored.
