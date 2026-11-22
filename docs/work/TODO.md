@@ -63,6 +63,9 @@ living doc and delete it here.
 - [ ] **#19 Week start as a setting.** Weekly bins and weeks (`srpe`'s `weekly` bin, `monotony`, `strain`,
   `-o load`) run Sunday–Saturday, fixed in `srpe-load`. A user whose week starts on Monday (ISO) can't change it.
   It would be a config key, through `@plugin`, for each plugin that bins by week, or one setting they share.
+  The shared SQL bins (`ox.sql_utils.TIME_BINS`, used by `volume` and `e1rm`) disagree with each other: `weekly`
+  starts on Sunday (`%w`), `weekly-num` numbers Monday-based weeks (`%W`), while `srpe`'s `weekly-num` is
+  Sunday-based (`%U`). Make them agree when the setting lands.
   Trigger: a second user, or a second plugin that bins by week.
 
 - [ ] **#20 An `X` rating for planned sessions' sRPE.** A planned session (`completed: false`) can only carry an

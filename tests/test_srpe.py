@@ -517,3 +517,40 @@ def test_planned_warning_not_on_plot(load_log):
 def test_no_planned_no_warning(srpe_session_log_content, tmp_path):
     ctx = _make_ctx(srpe_session_log_content, tmp_path)
     assert srpe_report(ctx).warnings == ()
+
+
+# --- Sunday weeks ---
+
+
+def test_weekly_starts_sunday(srpe_session_log_content, tmp_path):
+    """AC 9, G9: weeks run Sunday to Saturday; a Sunday starts its own week."""
+    ctx = _make_ctx(srpe_session_log_content, tmp_path)
+    assert srpe_report(ctx, bin="weekly").rows == [
+        ("2025-03-09", 2, 435.0, 217.5, 315.0),
+        ("2025-03-16", 1, 150.0, 150.0, 150.0),
+    ]
+    sunday = _make_ctx(_session("2025-03-16", "5 PT30M"), tmp_path)
+    assert srpe_report(sunday, bin="weekly").rows[0][0] == "2025-03-16"
+
+
+def test_weekly_num_sunday(tmp_path):
+    """AC 9, G9: Sat 03-15 is in 2025-W10, Sun 03-16 in 2025-W11."""
+    content = (
+        _session("2025-03-15", "5 PT30M") + "\n" + _session("2025-03-16", "5 PT30M")
+    )
+    ctx = _make_ctx(content, tmp_path)
+    assert [r[0] for r in srpe_report(ctx, bin="weekly-num").rows] == [
+        "2025-W10",
+        "2025-W11",
+    ]
+
+
+@pytest.mark.parametrize("output", ["monotony", "strain"])
+def test_monotony_strain_sunday_weeks(srpe_session_log_content, tmp_path, output):
+    """AC 9, G9."""
+    ctx = _make_ctx(srpe_session_log_content, tmp_path)
+    rows = srpe_report(ctx, output=output).rows
+    assert [(r[0], r[1]) for r in rows] == [
+        ("2025-03-09", 435.0),
+        ("2025-03-16", 150.0),
+    ]

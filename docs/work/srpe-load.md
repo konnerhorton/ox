@@ -293,4 +293,8 @@ Four build commits. Steps 1–2 on Sonnet, then a new session for steps 3–4 on
 ### Notes for the build
 - The shared SQL bins in `ox.sql_utils.TIME_BINS` already put `weekly` on Sunday (`%w`), which `volume` and
   `e1rm` use, so this unit makes `srpe` agree with them. Their `weekly-num` is still Monday-based (`%W`); that is
-  outside this unit and isn't changed here.
+  outside this unit and isn't changed here; it is in TODO #19.
+
+### Notes from the build
+- Step 2: `tests/test_time_windows.py::test_srpe_plot_window` also names weekly labels; they moved from
+  `2025-02-10`/`2025-02-17` to `2025-02-09`/`2025-02-16`. `advanced.ox` has no Sunday sessions, so no group changed.

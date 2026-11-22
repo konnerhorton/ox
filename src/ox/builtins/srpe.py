@@ -86,12 +86,17 @@ def _daily_au(data: list[tuple[str, float, float, float]]) -> dict[_date, float]
     return dict(daily)
 
 
+def _week_start(d: _date) -> _date:
+    """The Sunday on or before *d*: srpe's weeks run Sunday to Saturday."""
+    return d - _timedelta(days=(d.weekday() + 1) % 7)
+
+
 def _weekly_daily_buckets(
     daily: dict[_date, float],
 ) -> dict[_date, list[float]]:
-    """Bucket daily AU into ISO weeks (Mon-Sun), filling missing days with 0.
+    """Bucket daily AU into weeks (Sun-Sat), filling missing days with 0.
 
-    Returns {monday_date: [au_per_day, ...]} spanning first to last observed day.
+    Returns {sunday_date: [au_per_day, ...]} spanning first to last observed day.
     """
     if not daily:
         return {}
@@ -100,8 +105,7 @@ def _weekly_daily_buckets(
     weeks: dict[_date, list[float]] = defaultdict(list)
     d = first
     while d <= last:
-        monday = d - _timedelta(days=d.weekday())
-        weeks[monday].append(daily.get(d, 0.0))
+        weeks[_week_start(d)].append(daily.get(d, 0.0))
         d += _timedelta(days=1)
     return weeks
 
@@ -201,8 +205,8 @@ def _monotony_report(
         )
 
     rows = []
-    for monday in sorted(weeks.keys()):
-        vals = weeks[monday]
+    for sunday in sorted(weeks.keys()):
+        vals = weeks[sunday]
         weekly_au = sum(vals)
         mean = weekly_au / len(vals)
         if len(vals) > 1:
@@ -213,7 +217,7 @@ def _monotony_report(
 
         rows.append(
             (
-                monday.isoformat(),
+                sunday.isoformat(),
                 round(weekly_au, 1),
                 round(mean, 1),
                 round(sd, 1),
@@ -243,8 +247,8 @@ def _strain_report(
         )
 
     rows = []
-    for monday in sorted(weeks.keys()):
-        vals = weeks[monday]
+    for sunday in sorted(weeks.keys()):
+        vals = weeks[sunday]
         weekly_au = sum(vals)
         mean = weekly_au / len(vals)
         if len(vals) > 1:
@@ -257,7 +261,7 @@ def _strain_report(
 
         rows.append(
             (
-                monday.isoformat(),
+                sunday.isoformat(),
                 round(weekly_au, 1),
                 round(monotony, 2) if monotony is not None else None,
                 strain,
@@ -381,15 +385,10 @@ def _compute_period(date_str: str, bin: str) -> str:
     if bin == "daily":
         return d.isoformat()
     elif bin == "weekly":
-        # Monday of the week
-        monday = (
-            d.isoformat()
-            if d.weekday() == 0
-            else (d - _timedelta(days=d.weekday())).isoformat()
-        )
-        return monday
+        return _week_start(d).isoformat()
     elif bin == "weekly-num":
-        return d.strftime("%Y-W%W")
+        # %U: Sunday-based week numbers
+        return d.strftime("%Y-W%U")
     elif bin == "monthly":
         return d.strftime("%Y-%m")
     else:
