@@ -59,3 +59,21 @@ living doc and delete it here.
   data depending on `PYTHONHASHSEED` (seen on `srpe -o plot` with `advanced.ox`): plotext's label decimation goes
   through a set. Fix by choosing the labels in `ox.plot` and passing them with `xticks`. Trigger: a test or a
   snapshot compares rendered bar lines.
+
+- [ ] **#19 Week start as a setting.** Weekly bins and weeks (`srpe`'s `weekly` bin, `monotony`, `strain`,
+  `-o load`) run Sunday–Saturday, fixed in `srpe-load`. A user whose week starts on Monday (ISO) can't change it.
+  It would be a config key, through `@plugin`, for each plugin that bins by week, or one setting they share.
+  The shared SQL bins (`ox.sql_utils.TIME_BINS`, used by `volume` and `e1rm`) disagree with each other: `weekly`
+  starts on Sunday (`%w`), `weekly-num` numbers Monday-based weeks (`%W`), while `srpe`'s `weekly-num` is
+  Sunday-based (`%U`). Make them agree when the setting lands.
+  Trigger: a second user, or a second plugin that bins by week.
+
+- [ ] **#20 An `X` rating for planned sessions' sRPE.** A planned session (`completed: false`) can only carry an
+  `srpe:` line with a numeric rating, which reads as a guess at effort. Writing `srpe: X PT1H` would plan the
+  duration and leave the rating to fill in once the session is done. Needs the grammar, the parser (rating
+  `None`), lint, the LSP, both editor grammars and `add`. Since `srpe-load`, `srpe` ignores planned sessions and
+  warns about the `srpe:` lines on them. Trigger: planning sessions in the log becomes a regular habit.
+
+- [ ] **#21 Warnings on plots.** `PlotResult` carries no warnings, so `srpe -o plot` leaves planned sessions out
+  without saying so, where every `srpe` table warns. Add `warnings` to `PlotResult` and print them above the
+  plot, as for tables. Trigger: a second plot that has something to warn about.

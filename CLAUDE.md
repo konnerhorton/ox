@@ -33,7 +33,8 @@ Status and what's next: `STATUS.md`.
 - `PLUGINS` is a global registry and some tests clear it: a test that looks up a builtin calls `load_plugins()`
   first rather than relying on an earlier load.
 - The REPL reads nothing from piped stdin ("Input is not a terminal"). To run a plugin from a script, call
-  `ox.cli.load_log(path)` and then `PLUGINS[name]["fn"](ctx, **parse_plugin_args(params, args))`; `@plugin`
+  `_, _, ctx = ox.cli.load_log(Path(path))` (it returns `(log, db, ctx)`) and then
+  `PLUGINS[name]["fn"](ctx, **parse_plugin_args(params, "-o load"))` (args as one string); `@plugin`
   plugins in the file are loaded by then.
 
 ## Commands

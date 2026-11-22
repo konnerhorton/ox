@@ -14,7 +14,7 @@ calendar years (`30d`, `8w`, `6m`, `1y`), or a date (`2026-01-01`). Both ends ar
 the last seven days counting today, and `--since 2y --until 1y` is the year that ended a year ago. Either flag
 works alone. The window limits what's shown, not what's computed: a rolling value (`srpe -o acwr`, `weighin`'s
 rolling average) still uses the days before the start, and a binned output (weekly `volume`) keeps the bins at
-each edge, which may be partial.
+each edge, which may be partial. `srpe -o load` reads them differently; see its entry.
 
 ### `volume`
 
@@ -87,6 +87,10 @@ Supports multiple scales — `stats` output shows per-scale breakdowns.
 
 Training load analysis from session RPE (sRPE). Computes arbitrary units (AU = rating × duration in minutes) from the `srpe:` line on each session.
 
+Weeks run Sunday to Saturday: a weekly row's date is its Sunday, and `monotony`, `strain` and `load` use the same
+weeks. Planned sessions (`completed: false`) don't count, since their rating is a guess; when the log has `srpe:`
+lines on planned sessions, every table warns and names their dates.
+
 ```
 ox> srpe
 ox> srpe -b monthly
@@ -95,12 +99,14 @@ ox> srpe -o acwr
 ox> srpe -o monotony
 ox> srpe -o strain
 ox> srpe -o acwr --since 4w
+ox> srpe -o load
+ox> srpe -o load --since 2026-09-01
 ```
 
 | Param | Default | Options |
 |---|---|---|
 | `-b/--bin` | `weekly` | `daily`, `weekly`, `monthly` |
-| `-o/--output` | `table` | `table`, `plot`, `acwr`, `monotony`, `strain` |
+| `-o/--output` | `table` | `table`, `plot`, `acwr`, `monotony`, `strain`, `load` |
 | `-s/--since` | none | start of the window: `8w`, `2026-01-01` |
 | `--until` | none | end of the window: `1y`, `2025-12-31` |
 
@@ -111,6 +117,23 @@ ox> srpe -o acwr --since 4w
 - **acwr** — Acute:Chronic Workload Ratio (7-day acute / 28-day chronic). Zones: undertraining (<0.8), sweet spot (0.8–1.3), caution (1.3–1.5), danger (>1.5)
 - **monotony** — Weekly training monotony (mean daily AU / SD). High monotony (>2.0) with high load predicts overtraining
 - **strain** — Weekly strain (AU × monotony). Risk levels: low, moderate, HIGH
+- **load** — Where this week's load stands, in five rows:
+
+  ```
+  measure               AU    note
+  last 7 days           980   from 2026-11-14
+  this week so far      910   Sun–Fri, day 6 of 7
+  this week, projected  948   96% by Fri, usually
+  8-week average        1020  range 840–1210
+  median week           990   30 weeks, 410–1350
+  ```
+
+  The projection divides the week so far by the share of a full week's AU your log has usually done by the same
+  weekday (here 96% by Friday, over all full weeks). It is left blank as too early when that share is under 25%,
+  because a projection from so little of the week is mostly noise. The 8-week average uses the last 8 full weeks;
+  the median week uses all of them, empty weeks included. `--until` sets the date the table is as of (default
+  today), and sessions after it don't count. `--since` sets where the full weeks start (default: your first sRPE
+  session); it doesn't change the first two rows. `-b` doesn't apply.
 
 **Recording sRPE in your log:**
 

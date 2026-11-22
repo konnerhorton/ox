@@ -1,5 +1,15 @@
 # Unreleased
 
+- **See where this week's training load stands: `srpe -o load`.** Five rows: the last 7 days, this week so far,
+  this week projected to a full week, the average of your last 8 full weeks, and your median week. The projection
+  scales the week so far by how much of a week your log usually has done by the same weekday, and stays blank
+  early in the week when that is under a quarter. `--until 2026-10-15` shows the table as it stood that day;
+  `--since` sets which weeks the projection, the average and the median come from. See "srpe" in the plugin docs.
+- **Changed: `srpe`'s weeks now run Sunday to Saturday.** A weekly row's date moves back a day, to the week's
+  Sunday; `-b weekly-num` numbers Sunday-based weeks, and `monotony` and `strain` use the same weeks. This matches
+  `volume` and `e1rm`'s weekly bins.
+- **Changed: `srpe` no longer counts planned sessions** (`completed: false`). Every `srpe` table warns when the log
+  has `srpe:` lines on planned sessions, and names their dates.
 - **See your training mix: `mix`.** One row per category with the days, sessions and sRPE load (AU) that went to
   it over the last 8 weeks, plus each category's share of the load. Name your categories by tag,
   `@plugin "mix" "{'categories': ['strength', 'skill', 'conditioning']}"`, or as lists of movements, names or

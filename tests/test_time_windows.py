@@ -322,13 +322,13 @@ ADVANCED = "examples/advanced.ox"
 
 
 def test_srpe_table_partial_first_bin():
-    """AC 8. Week of Mon 2025-01-13 in advanced.ox: 5x50 + 5x40 + 4x35 + 5x45 + 5x40
+    """AC 8. Week of Sun 2025-01-12 in advanced.ox: 5x50 + 5x40 + 4x35 + 5x45 + 5x40
     = 1015 AU over 5 sessions; from Wed 01-15 only 140 + 225 + 200 = 565 AU over 3.
     """
     full = _run(ADVANCED, "srpe", "").rows
-    assert full[1] == ("2025-01-13", 5, 1015.0, 203.0, 250.0)
+    assert full[1] == ("2025-01-12", 5, 1015.0, 203.0, 250.0)
     got = _run(ADVANCED, "srpe", "--since 2025-01-15").rows
-    assert got[0] == ("2025-01-13", 3, 565.0, 188.3, 225.0)
+    assert got[0] == ("2025-01-12", 3, 565.0, 188.3, 225.0)
     assert got[1:] == full[2:]
 
 
@@ -336,15 +336,15 @@ def test_srpe_table_partial_first_bin():
 def test_srpe_weekly_outputs_partial_first_week(output):
     """AC 8: monotony and strain bucket only the window's days."""
     got = _run(ADVANCED, "srpe", f"-o {output} --since 2025-01-15").rows
-    assert got[0][:2] == ("2025-01-13", 565.0)
+    assert got[0][:2] == ("2025-01-12", 565.0)
 
 
 def test_srpe_plot_window(recorded_plots):
     got = _run(ADVANCED, "srpe", "-o plot --since 2025-02-10 --until 2025-02-23")
     labels, values = json.loads(got.lines[0])["args"]
     full = {r[0]: r[2] for r in _run(ADVANCED, "srpe", "").rows}
-    assert labels == ["2025-02-10", "2025-02-17"]
-    assert values == [full["2025-02-10"], full["2025-02-17"]]
+    assert labels == ["2025-02-09", "2025-02-16"]
+    assert values == [full["2025-02-09"], full["2025-02-16"]]
 
 
 def test_srpe_acwr_window_keeps_rolling_values():

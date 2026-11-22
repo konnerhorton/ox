@@ -13,11 +13,15 @@ Usage:
     srpe -o acwr
     srpe -o monotony
     srpe -o strain
+    srpe -o load
+    srpe -o load --since 2026-09-01
     srpe -o acwr -s 4w
     srpe --since 2025-01-01 --until 2025-12-31
 """
 
+import dataclasses
 import math
+import statistics
 from collections import defaultdict
 from datetime import date as _date, timedelta as _timedelta
 
@@ -27,7 +31,10 @@ from ox.sql_utils import SINCE_PARAM, UNTIL_PARAM, time_window
 
 
 def _extract_srpe_data(ctx: PluginContext) -> list[tuple[str, float, float, float]]:
-    """Extract all sRPE entries from the database.
+    """Extract the sRPE entries of completed sessions from the database.
+
+    Planned sessions (`completed: false`) are left out: their rating is a
+    guess, not load.
 
     Returns list of (date, rating, duration_minutes, AU).
     """
@@ -36,6 +43,7 @@ def _extract_srpe_data(ctx: PluginContext) -> list[tuple[str, float, float, floa
         SELECT date, srpe_rating, srpe_duration_seconds
         FROM sessions
         WHERE srpe_rating IS NOT NULL AND srpe_duration_seconds IS NOT NULL
+          AND completed = 1
         ORDER BY date
         """
     ).fetchall()
@@ -47,6 +55,32 @@ def _extract_srpe_data(ctx: PluginContext) -> list[tuple[str, float, float, floa
     return results
 
 
+def _planned_warning(ctx: PluginContext) -> tuple[str, ...]:
+    """A warning naming the planned sessions that carry an `srpe:` line.
+
+    Covers the whole log, whatever the window; earliest first, the first three
+    dates and then `…`. Empty when there are none.
+    """
+    dates = [
+        r[0]
+        for r in ctx.db.execute(
+            """
+            SELECT date FROM sessions
+            WHERE srpe_rating IS NOT NULL AND completed = 0
+            ORDER BY date
+            """
+        ).fetchall()
+    ]
+    if not dates:
+        return ()
+    shown = ", ".join(dates[:3]) + (", …" if len(dates) > 3 else "")
+    if len(dates) == 1:
+        return (f"1 planned session has an srpe: line and isn't counted: {shown}",)
+    return (
+        f"{len(dates)} planned sessions have an srpe: line and aren't counted: {shown}",
+    )
+
+
 def _daily_au(data: list[tuple[str, float, float, float]]) -> dict[_date, float]:
     """Aggregate sRPE data into total AU per calendar day."""
     daily: dict[_date, float] = defaultdict(float)
@@ -55,12 +89,17 @@ def _daily_au(data: list[tuple[str, float, float, float]]) -> dict[_date, float]
     return dict(daily)
 
 
+def _week_start(d: _date) -> _date:
+    """The Sunday on or before *d*: srpe's weeks run Sunday to Saturday."""
+    return d - _timedelta(days=(d.weekday() + 1) % 7)
+
+
 def _weekly_daily_buckets(
     daily: dict[_date, float],
 ) -> dict[_date, list[float]]:
-    """Bucket daily AU into ISO weeks (Mon-Sun), filling missing days with 0.
+    """Bucket daily AU into weeks (Sun-Sat), filling missing days with 0.
 
-    Returns {monday_date: [au_per_day, ...]} spanning first to last observed day.
+    Returns {sunday_date: [au_per_day, ...]} spanning first to last observed day.
     """
     if not daily:
         return {}
@@ -69,8 +108,7 @@ def _weekly_daily_buckets(
     weeks: dict[_date, list[float]] = defaultdict(list)
     d = first
     while d <= last:
-        monday = d - _timedelta(days=d.weekday())
-        weeks[monday].append(daily.get(d, 0.0))
+        weeks[_week_start(d)].append(daily.get(d, 0.0))
         d += _timedelta(days=1)
     return weeks
 
@@ -170,8 +208,8 @@ def _monotony_report(
         )
 
     rows = []
-    for monday in sorted(weeks.keys()):
-        vals = weeks[monday]
+    for sunday in sorted(weeks.keys()):
+        vals = weeks[sunday]
         weekly_au = sum(vals)
         mean = weekly_au / len(vals)
         if len(vals) > 1:
@@ -182,7 +220,7 @@ def _monotony_report(
 
         rows.append(
             (
-                monday.isoformat(),
+                sunday.isoformat(),
                 round(weekly_au, 1),
                 round(mean, 1),
                 round(sd, 1),
@@ -212,8 +250,8 @@ def _strain_report(
         )
 
     rows = []
-    for monday in sorted(weeks.keys()):
-        vals = weeks[monday]
+    for sunday in sorted(weeks.keys()):
+        vals = weeks[sunday]
         weekly_au = sum(vals)
         mean = weekly_au / len(vals)
         if len(vals) > 1:
@@ -226,7 +264,7 @@ def _strain_report(
 
         rows.append(
             (
-                monday.isoformat(),
+                sunday.isoformat(),
                 round(weekly_au, 1),
                 round(monotony, 2) if monotony is not None else None,
                 strain,
@@ -238,6 +276,103 @@ def _strain_report(
         ["week", "weekly_AU", "monotony", "strain", "risk"],
         rows,
     )
+
+
+_DAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+_LOAD_COLUMNS = ["measure", "AU", "note"]
+_TOO_EARLY_SHARE = 0.25
+
+
+def _weeks(n: int) -> str:
+    return f"{n} week" if n == 1 else f"{n} weeks"
+
+
+def _au_range(totals: list[float]) -> str:
+    return f"{round(min(totals))}–{round(max(totals))}"
+
+
+def _load_report(
+    data: list[tuple[str, float, float, float]],
+    as_of: _date,
+    since: _date | None,
+) -> TableResult:
+    """Where training load stands on *as_of*: the last 7 days and the current
+    week, against the full weeks since *since*.
+
+    Weeks run Sunday to Saturday. Full weeks are those wholly between the
+    start (*since*, or the first session) and the day before the current
+    week's Sunday; an empty one counts as 0. The projection divides the week
+    so far by the share of a full week's AU usually done by the same day
+    (pooled over the full weeks), and is left blank under 25%. The 8-week
+    average uses the last 8 full weeks; the median week uses all of them.
+    """
+    daily = {d: au for d, au in _daily_au(data).items() if d <= as_of}
+    if not daily:
+        return TableResult(_LOAD_COLUMNS, [])
+
+    def au_between(first: _date, last: _date) -> float:
+        return sum(au for d, au in daily.items() if first <= d <= last)
+
+    day = _DAY_NAMES[as_of.weekday()]
+    w0 = _week_start(as_of)
+    k = (as_of - w0).days + 1
+    week_ago = as_of - _timedelta(days=6)
+    so_far = au_between(w0, as_of)
+    rows = [
+        (
+            "last 7 days",
+            round(au_between(week_ago, as_of)),
+            f"from {week_ago.isoformat()}",
+        ),
+        (
+            "this week so far",
+            round(so_far),
+            "Sun, day 1 of 7" if k == 1 else f"Sun–{day}, day {k} of 7",
+        ),
+    ]
+
+    start = since or min(daily)
+    first_sunday = start + _timedelta(days=(6 - start.weekday()) % 7)
+    sundays = []
+    w = first_sunday
+    while w + _timedelta(days=6) < w0:
+        sundays.append(w)
+        w += _timedelta(days=7)
+    if not sundays:
+        note = f"none since {start.isoformat()}"
+        rows += [
+            ("this week, projected", None, note),
+            ("8-week average", None, note),
+            ("median week", None, note),
+        ]
+        return TableResult(_LOAD_COLUMNS, rows)
+
+    totals = [au_between(w, w + _timedelta(days=6)) for w in sundays]
+    done = sum(au_between(w, w + _timedelta(days=k - 1)) for w in sundays)
+    if sum(totals) == 0:
+        rows.append(("this week, projected", None, "nothing to compare"))
+    else:
+        share = done / sum(totals)
+        by_day = f"{round(share * 100)}% by {day}"
+        if share < _TOO_EARLY_SHARE:
+            rows.append(("this week, projected", None, f"too early: {by_day}"))
+        else:
+            projected = round(so_far / share)
+            rows.append(("this week, projected", projected, f"{by_day}, usually"))
+
+    recent = totals[-8:]
+    recent_note = f"range {_au_range(recent)}"
+    if len(recent) < 8:
+        recent_note = f"{_weeks(len(recent))}, {_au_range(recent)}"
+    rows.append(("8-week average", round(statistics.mean(recent)), recent_note))
+    rows.append(
+        (
+            "median week",
+            round(statistics.median(totals)),
+            f"{_weeks(len(totals))}, {_au_range(totals)}",
+        )
+    )
+    return TableResult(_LOAD_COLUMNS, rows)
 
 
 def _strain_risk(monotony: float | None, strain: float | None) -> str:
@@ -257,6 +392,8 @@ def srpe_report(
     output: str = "table",
     since: str | None = None,
     until: str | None = None,
+    *,
+    today: _date | None = None,
 ):
     """Training load from session RPE over time.
 
@@ -268,16 +405,39 @@ def srpe_report(
     Args:
         ctx: Plugin context with db and log
         bin: Time bin size ("daily", "weekly", "monthly")
-        output: Output format ("table", "plot", "acwr", "monotony", "strain")
-        since: Start of the window (see `ox.sql_utils.time_window`)
-        until: End of the window
+        output: Output format ("table", "plot", "acwr", "monotony", "strain",
+            "load")
+        since: Start of the window (see `ox.sql_utils.time_window`); for
+            `load`, the start of the full weeks it compares against
+        until: End of the window; for `load`, the as-of date
+        today: The date relative windows count back from, and `load`'s
+            default as-of date (default `date.today()`; tests pass it)
+
+    Only completed sessions count. Every table carries a warning when the log
+    has planned sessions with an `srpe:` line.
     """
-    span = time_window(since, until)
-    _valid_outputs = ("table", "plot", "acwr", "monotony", "strain")
+    result = _srpe_result(ctx, bin, output, since, until, today)
+    if isinstance(result, TableResult):
+        result = dataclasses.replace(result, warnings=_planned_warning(ctx))
+    return result
+
+
+def _srpe_result(
+    ctx: PluginContext,
+    bin: str,
+    output: str,
+    since: str | None,
+    until: str | None,
+    today: _date | None,
+):
+    span = time_window(since, until, today)
+    _valid_outputs = ("table", "plot", "acwr", "monotony", "strain", "load")
     if output not in _valid_outputs:
         raise ValueError(f"output must be one of: {', '.join(_valid_outputs)}")
 
     data = _extract_srpe_data(ctx)
+    if output == "load":
+        return _load_report(data, span.end or today or _date.today(), span.start)
     if output == "acwr":
         report = _acwr_report(data)
         rows = [r for r in report.rows if span.contains(r[0])]
@@ -334,15 +494,10 @@ def _compute_period(date_str: str, bin: str) -> str:
     if bin == "daily":
         return d.isoformat()
     elif bin == "weekly":
-        # Monday of the week
-        monday = (
-            d.isoformat()
-            if d.weekday() == 0
-            else (d - _timedelta(days=d.weekday())).isoformat()
-        )
-        return monday
+        return _week_start(d).isoformat()
     elif bin == "weekly-num":
-        return d.strftime("%Y-W%W")
+        # %U: Sunday-based week numbers
+        return d.strftime("%Y-W%U")
     elif bin == "monthly":
         return d.strftime("%Y-%m")
     else:
