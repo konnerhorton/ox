@@ -73,3 +73,7 @@ living doc and delete it here.
   duration and leave the rating to fill in once the session is done. Needs the grammar, the parser (rating
   `None`), lint, the LSP, both editor grammars and `add`. Since `srpe-load`, `srpe` ignores planned sessions and
   warns about the `srpe:` lines on them. Trigger: planning sessions in the log becomes a regular habit.
+
+- [ ] **#21 Warnings on plots.** `PlotResult` carries no warnings, so `srpe -o plot` leaves planned sessions out
+  without saying so, where every `srpe` table warns. Add `warnings` to `PlotResult` and print them above the
+  plot, as for tables. Trigger: a second plot that has something to warn about.

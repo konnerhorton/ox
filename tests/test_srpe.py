@@ -564,11 +564,11 @@ def _load(ctx, today, since=None, until=None):
 
 
 G1_ROWS = [
-    ("last 7 days", 800, "2025-02-19 to 2025-02-25"),
+    ("last 7 days", 800, "from 2025-02-19"),
     ("this week so far", 500, "Sun–Tue, day 3 of 7"),
-    ("this week, projected", 1800, "28% usually done by Tue"),
-    ("8-week average", 600, "3 weeks, range 300–900"),
-    ("median week", 600, "3 weeks from 2025-02-02, range 300–900"),
+    ("this week, projected", 1800, "28% by Tue, usually"),
+    ("8-week average", 600, "3 weeks, 300–900"),
+    ("median week", 600, "3 weeks, 300–900"),
 ]
 
 
@@ -585,11 +585,11 @@ def test_load_default_start(load_log):
     """AC 2, G2: with no --since, the full weeks start on the first Sunday on or
     after the first session (Mon 02-03), so the week of 02-02 isn't full."""
     assert _load(load_log, date(2025, 2, 25)).rows == [
-        ("last 7 days", 800, "2025-02-19 to 2025-02-25"),
+        ("last 7 days", 800, "from 2025-02-19"),
         ("this week so far", 500, "Sun–Tue, day 3 of 7"),
-        ("this week, projected", 2000, "25% usually done by Tue"),
-        ("8-week average", 600, "2 weeks, range 300–900"),
-        ("median week", 600, "2 weeks from 2025-02-09, range 300–900"),
+        ("this week, projected", 2000, "25% by Tue, usually"),
+        ("8-week average", 600, "2 weeks, 300–900"),
+        ("median week", 600, "2 weeks, 300–900"),
     ]
 
 
@@ -597,11 +597,11 @@ def test_load_threshold(load_log):
     """AC 3: shown at exactly 25% (G2), blank under it (G4)."""
     assert _load(load_log, date(2025, 2, 25)).rows[2][1] == 2000
     assert _load(load_log, date(2025, 2, 23), since="2025-02-02").rows == [
-        ("last 7 days", 300, "2025-02-17 to 2025-02-23"),
+        ("last 7 days", 300, "from 2025-02-17"),
         ("this week so far", 0, "Sun, day 1 of 7"),
-        ("this week, projected", None, "too early: 0% usually done by Sun"),
-        ("8-week average", 600, "3 weeks, range 300–900"),
-        ("median week", 600, "3 weeks from 2025-02-02, range 300–900"),
+        ("this week, projected", None, "too early: 0% by Sun"),
+        ("8-week average", 600, "3 weeks, 300–900"),
+        ("median week", 600, "3 weeks, 300–900"),
     ]
 
 
@@ -612,17 +612,17 @@ def test_load_as_of(load_log):
         _load(load_log, later, since="2025-02-02", until="2025-02-25").rows == G1_ROWS
     )
     assert _load(load_log, date(2025, 2, 24), since="2025-02-02").rows[:3] == [
-        ("last 7 days", 600, "2025-02-18 to 2025-02-24"),
+        ("last 7 days", 600, "from 2025-02-18"),
         ("this week so far", 300, "Sun–Mon, day 2 of 7"),
-        ("this week, projected", 1080, "28% usually done by Mon"),
+        ("this week, projected", 1080, "28% by Mon, usually"),
     ]
 
 
 def test_load_since(load_log):
     """AC 5, G5: --since limits only the full weeks."""
-    note = "no full weeks since 2025-02-17"
+    note = "none since 2025-02-17"
     assert _load(load_log, date(2025, 2, 25), since="2025-02-17").rows == [
-        ("last 7 days", 800, "2025-02-19 to 2025-02-25"),
+        ("last 7 days", 800, "from 2025-02-19"),
         ("this week so far", 500, "Sun–Tue, day 3 of 7"),
         ("this week, projected", None, note),
         ("8-week average", None, note),
@@ -635,7 +635,7 @@ def test_load_saturday(load_log):
     rows = _load(load_log, date(2025, 3, 1), since="2025-02-02").rows
     assert rows[1:3] == [
         ("this week so far", 800, "Sun–Sat, day 7 of 7"),
-        ("this week, projected", 800, "100% usually done by Sat"),
+        ("this week, projected", 800, "100% by Sat, usually"),
     ]
 
 
@@ -661,11 +661,11 @@ def ten_weeks(tmp_path):
 def test_load_eight_weeks(ten_weeks):
     """AC 8, G8: the average uses the last 8 full weeks, the median all 10."""
     assert _load(ten_weeks, date(2025, 3, 19), since="2025-01-05").rows == [
-        ("last 7 days", 0, "2025-03-13 to 2025-03-19"),
+        ("last 7 days", 0, "from 2025-03-13"),
         ("this week so far", 0, "Sun–Wed, day 4 of 7"),
-        ("this week, projected", 0, "100% usually done by Wed"),
+        ("this week, projected", 0, "100% by Wed, usually"),
         ("8-week average", 650, "range 300–1000"),
-        ("median week", 550, "10 weeks from 2025-01-05, range 100–1000"),
+        ("median week", 550, "10 weeks, 100–1000"),
     ]
 
 
@@ -673,17 +673,17 @@ def test_load_full_weeks_without_au(load_log):
     """Spec decision 3: no projection when the full weeks hold no AU."""
     rows = _load(load_log, date(2025, 2, 4), since="2025-01-05").rows
     assert rows[2:] == [
-        ("this week, projected", None, "no full weeks to compare"),
-        ("8-week average", 0, "4 weeks, range 0–0"),
-        ("median week", 0, "4 weeks from 2025-01-05, range 0–0"),
+        ("this week, projected", None, "nothing to compare"),
+        ("8-week average", 0, "4 weeks, 0–0"),
+        ("median week", 0, "4 weeks, 0–0"),
     ]
 
 
 def test_load_one_full_week_and_bin_ignored(load_log):
     rows = _load(load_log, date(2025, 2, 11), since="2025-02-02").rows
     assert rows[3:] == [
-        ("8-week average", 600, "1 week, range 600–600"),
-        ("median week", 600, "1 week from 2025-02-02, range 600–600"),
+        ("8-week average", 600, "1 week, 600–600"),
+        ("median week", 600, "1 week, 600–600"),
     ]
     monthly = srpe_report(
         load_log,

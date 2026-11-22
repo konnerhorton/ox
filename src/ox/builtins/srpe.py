@@ -288,7 +288,7 @@ def _weeks(n: int) -> str:
 
 
 def _au_range(totals: list[float]) -> str:
-    return f"range {round(min(totals))}–{round(max(totals))}"
+    return f"{round(min(totals))}–{round(max(totals))}"
 
 
 def _load_report(
@@ -322,7 +322,7 @@ def _load_report(
         (
             "last 7 days",
             round(au_between(week_ago, as_of)),
-            f"{week_ago.isoformat()} to {as_of.isoformat()}",
+            f"from {week_ago.isoformat()}",
         ),
         (
             "this week so far",
@@ -339,7 +339,7 @@ def _load_report(
         sundays.append(w)
         w += _timedelta(days=7)
     if not sundays:
-        note = f"no full weeks since {start.isoformat()}"
+        note = f"none since {start.isoformat()}"
         rows += [
             ("this week, projected", None, note),
             ("8-week average", None, note),
@@ -350,25 +350,26 @@ def _load_report(
     totals = [au_between(w, w + _timedelta(days=6)) for w in sundays]
     done = sum(au_between(w, w + _timedelta(days=k - 1)) for w in sundays)
     if sum(totals) == 0:
-        rows.append(("this week, projected", None, "no full weeks to compare"))
+        rows.append(("this week, projected", None, "nothing to compare"))
     else:
         share = done / sum(totals)
-        usually = f"{round(share * 100)}% usually done by {day}"
+        by_day = f"{round(share * 100)}% by {day}"
         if share < _TOO_EARLY_SHARE:
-            rows.append(("this week, projected", None, f"too early: {usually}"))
+            rows.append(("this week, projected", None, f"too early: {by_day}"))
         else:
-            rows.append(("this week, projected", round(so_far / share), usually))
+            projected = round(so_far / share)
+            rows.append(("this week, projected", projected, f"{by_day}, usually"))
 
     recent = totals[-8:]
-    recent_note = _au_range(recent)
+    recent_note = f"range {_au_range(recent)}"
     if len(recent) < 8:
-        recent_note = f"{_weeks(len(recent))}, {recent_note}"
+        recent_note = f"{_weeks(len(recent))}, {_au_range(recent)}"
     rows.append(("8-week average", round(statistics.mean(recent)), recent_note))
     rows.append(
         (
             "median week",
             round(statistics.median(totals)),
-            f"{_weeks(len(totals))} from {sundays[0].isoformat()}, {_au_range(totals)}",
+            f"{_weeks(len(totals))}, {_au_range(totals)}",
         )
     )
     return TableResult(_LOAD_COLUMNS, rows)

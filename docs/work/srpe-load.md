@@ -135,20 +135,20 @@ a day's AU is the sum over its sessions.
 4. **The 8-week average** is the mean AU of the last 8 full weeks, or of all of them when there are fewer, with
    the count in the note.
 5. **The median week** is the median AU of all full weeks, with their count, first Sunday and range in the note.
-6. **Rows and columns** (intent open question 1, 🟡 Proposed: to confirm against real output in the test step).
+6. **Rows and columns** (intent open question 1; the notes shortened in the test step, 2026-11-22, so the table
+   fits a third of a terminal: about 53 columns on the author's log).
    Columns `measure`, `AU`, `note`; AU rounded to a whole number with `round`; a blank AU is `None`:
 
    | measure | AU | note |
    |---|---|---|
-   | `last 7 days` | AU from `D − 6` to `D` | `<D−6> to <D>` |
+   | `last 7 days` | AU from `D − 6` to `D` | `from <D−6>` |
    | `this week so far` | AU from `W0` to `D` | `Sun–<day>, day k of 7`; on a Sunday `Sun, day 1 of 7` |
-   | `this week, projected` | decision 3 | `<share>% usually done by <day>`, or `too early: <share>% usually done by <day>`, or `no full weeks to compare` |
-   | `8-week average` | decision 4 | `range <min>–<max>`, or `<n> weeks, range <min>–<max>` when n < 8 |
-   | `median week` | decision 5 | `<n> weeks from <first Sunday>, range <min>–<max>` |
+   | `this week, projected` | decision 3 | `<share>% by <day>, usually`, or `too early: <share>% by <day>`, or `nothing to compare` |
+   | `8-week average` | decision 4 | `range <min>–<max>`, or `<n> weeks, <min>–<max>` when n < 8 |
+   | `median week` | decision 5 | `<n> weeks, <min>–<max>` |
 
-   `<day>` is the three-letter weekday of `D`; `<share>` is the share × 100, rounded. With no full weeks, the
-   last three rows have a blank AU and the note `no full weeks since <S>`. It fits a panel: about 50 characters
-   wide.
+   `<day>` is the three-letter weekday of `D`; `<share>` is the share × 100, rounded; `1 week`, not `1 weeks`.
+   With no full weeks, the last three rows have a blank AU and the note `none since <S>`.
 7. **No data:** with no completed session with `srpe:` on or before `D`, the table has the columns and no rows
    (as the other outputs do when empty).
 8. **`--bin` is ignored** by `-o load`, as it is by `acwr`, `monotony` and `strain`. `--since` after `--until`
@@ -157,8 +157,8 @@ a day's AU is the sum over its sessions.
    empty tables included, whatever the window: `1 planned session has an srpe: line and isn't counted: <date>`,
    or `<n> planned sessions have an srpe: line and aren't counted: <date>, <date>, <date>`, earliest first, the
    first three dates and then `…` if there are more. A plot has no warnings
-   (`PlotResult` carries none), so `-o plot` only leaves them out; 🟡 Proposed, rather than adding warnings to
-   `PlotResult` in this unit.
+   (`PlotResult` carries none), so `-o plot` only leaves them out, rather than adding warnings to
+   `PlotResult` in this unit (TODO #21).
 
 ### Golden values
 Fixture `load_log`, AU worked by hand (rating × minutes):
@@ -176,34 +176,34 @@ Each case passes `today` and, where shown, `since`/`until`. A blank AU is `None`
 
 - **G1: as of Tue 2025-02-25, `--since 2025-02-02`.** `D` = 02-25, `W0` = 02-23, `k` = 3. Full weeks: 02-02 (600),
   02-09 (900), 02-16 (300). AU by Tue in them: 200 + 300 + 0 = 500 of 1800, a share of 27.8%.
-  - `last 7 days` 800 (02-20 300, 02-24 300, 02-25 200; 02-26 is after `D`), `2025-02-19 to 2025-02-25`
+  - `last 7 days` 800 (02-20 300, 02-24 300, 02-25 200; 02-26 is after `D`), `from 2025-02-19`
   - `this week so far` 500, `Sun–Tue, day 3 of 7`
-  - `this week, projected` 500 / (500 / 1800) = 1800, `28% usually done by Tue`
-  - `8-week average` (600 + 900 + 300) / 3 = 600, `3 weeks, range 300–900`
-  - `median week` 600, `3 weeks from 2025-02-02, range 300–900`
+  - `this week, projected` 500 / (500 / 1800) = 1800, `28% by Tue, usually`
+  - `8-week average` (600 + 900 + 300) / 3 = 600, `3 weeks, 300–900`
+  - `median week` 600, `3 weeks, 300–900`
 - **G2: as of 2025-02-25, no `--since`.** `S` is the first session, Mon 02-03, so the week of 02-02 isn't full:
   full weeks 02-09 (900) and 02-16 (300). Share by Tue 300 / 1200 = 25%, exactly the threshold, so shown.
-  - `this week, projected` 500 / 0.25 = 2000, `25% usually done by Tue`
-  - `8-week average` 600, `2 weeks, range 300–900`; `median week` 600, `2 weeks from 2025-02-09, range 300–900`
+  - `this week, projected` 500 / 0.25 = 2000, `25% by Tue, usually`
+  - `8-week average` 600, `2 weeks, 300–900`; `median week` 600, `2 weeks, 300–900`
 - **G3: as of Mon 2025-02-24, `--since 2025-02-02`.** `k` = 2; share by Mon 500 / 1800.
   - `last 7 days` 600 (02-20, 02-24); `this week so far` 300, `Sun–Mon, day 2 of 7`
-  - `this week, projected` 300 / (500 / 1800) = 1080, `28% usually done by Mon`
+  - `this week, projected` 300 / (500 / 1800) = 1080, `28% by Mon, usually`
 - **G4: as of Sun 2025-02-23, `--since 2025-02-02`.** `k` = 1; share by Sun 0 / 1800.
   - `last 7 days` 300 (02-20); `this week so far` 0, `Sun, day 1 of 7`
-  - `this week, projected` blank, `too early: 0% usually done by Sun`
+  - `this week, projected` blank, `too early: 0% by Sun`
 - **G5: as of 2025-02-25, `--since 2025-02-17`.** No week lies wholly in [02-17, 02-22].
   - `last 7 days` 800 and `this week so far` 500, as G1 (`--since` doesn't affect them)
-  - the last three rows blank, each `no full weeks since 2025-02-17`
+  - the last three rows blank, each `none since 2025-02-17`
 - **G6: as of Sat 2025-03-01, `--since 2025-02-02`.** `k` = 7, share 100%.
   - `this week so far` 300 + 200 + 300 = 800 (the planned 02-27 session doesn't count), `Sun–Sat, day 7 of 7`
-  - `this week, projected` 800, `100% usually done by Sat`
+  - `this week, projected` 800, `100% by Sat, usually`
 - **G7: as of 2025-02-01.** No session on or before `D`: columns, no rows, and the planned-session warning.
 - **G8: the 8-week cap.** Fixture `ten_weeks`: one session each Wednesday from 2025-01-08 to 2025-03-12, rating
   1, 2, …, 10 with PT100M, so the weeks from Sun 2025-01-05 hold 100, 200, …, 1000 AU. As of Wed 2025-03-19 with
   `--since 2025-01-05`: `k` = 4, the current week is empty.
-  - `this week so far` 0; `this week, projected` 0, `100% usually done by Wed`
+  - `this week so far` 0; `this week, projected` 0, `100% by Wed, usually`
   - `8-week average` mean(300…1000) = 650, `range 300–1000`
-  - `median week` (500 + 600) / 2 = 550, `10 weeks from 2025-01-05, range 100–1000`
+  - `median week` (500 + 600) / 2 = 550, `10 weeks, 100–1000`
 - **G9: Sunday weeks in the other outputs.** On `srpe_session_log_content` (Mon 03-10 4 × PT30M = 120, Wed 03-12
   7 × PT45M = 315, Mon 03-17 5 × PT30M = 150), `-b weekly` gives `("2025-03-09", 2, 435.0, 217.5, 315.0)` and
   `("2025-03-16", 1, 150.0, 150.0, 150.0)`; `monotony` and `strain` weeks are `2025-03-09` and `2025-03-16`. A
@@ -221,7 +221,7 @@ Each case passes `today` and, where shown, `since`/`until`. A blank AU is `None`
    (`test_load_default_start`)
 3. The projection is shown at a share of exactly 25% (G2) and blank under it (G4). (`test_load_threshold`)
 4. The as-of date is `--until` or today; sessions after it don't count (G1, G3). (`test_load_as_of`)
-5. `--since` limits only the full weeks; with none, the last three rows read `no full weeks since <S>` (G5).
+5. `--since` limits only the full weeks; with none, the last three rows read `none since <S>` (G5).
    (`test_load_since`)
 6. On a week's last day the projection equals the week so far (G6). (`test_load_saturday`)
 7. With no data on or before the as-of date, the table has no rows (G7). (`test_load_empty`)
@@ -299,5 +299,8 @@ Four build commits. Steps 1–2 on Sonnet, then a new session for steps 3–4 on
 - Step 2: `tests/test_time_windows.py::test_srpe_plot_window` also names weekly labels; they moved from
   `2025-02-10`/`2025-02-17` to `2025-02-09`/`2025-02-16`. `advanced.ox` has no Sunday sessions, so no group changed.
 - Step 3: with a single full week, the notes say `1 week` rather than `1 weeks` (spec decision 6's `<n> weeks`).
-  Two tests beyond the golden cases: full weeks that hold no AU (`no full weeks to compare`, average and median
+  Two tests beyond the golden cases: full weeks that hold no AU (`nothing to compare`, average and median
   0), and one full week with `--bin` ignored.
+- Test step: on the author's log, the spec's notes made the table about 61 columns wide, and two of them wrapped
+  at a third of a terminal. The author chose shorter notes; spec decision 6, the golden values and AC 5 now give
+  them. `none since <S>` and a Sunday's `too early` note still wrap at exactly 53 columns.
