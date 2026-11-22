@@ -287,3 +287,47 @@ def test_session_name_completion(add_log):
     assert complete(c, "U") == [("Upper Day", "2025-01-08")]
     assert complete(c, "") == [("Upper Day", "2025-01-08"), ("Lower Day", "planned")]
     assert complete(c, "upper d") == [("Upper Day", "2025-01-08")]
+
+
+# progress AC 8: `--session` completes completed session names
+SESSIONS = """\
+@session
+date: 2025-01-01
+name: lower
+squat: 225lb 5x5
+@end
+
+@session
+date: 2025-01-05
+name: upper day
+bench-press: 135lb 5x5
+@end
+
+@session
+date: 2025-01-09
+name: ideas
+completed: false
+deadlift: 315lb 1x5
+@end
+"""
+
+
+@pytest.fixture
+def session_completer(tmp_path):
+    path = tmp_path / "s.ox"
+    path.write_text(SESSIONS)
+    load_plugins()
+    return build_completer(parse_file(path))
+
+
+def test_session_flag_completes_completed_names(session_completer):
+    assert complete(session_completer, "progress --session ") == [
+        ("'upper day'", "2025-01-05"),
+        ("lower", "2025-01-01"),
+    ]
+
+
+def test_session_flag_matches_prefix_and_quote(session_completer):
+    assert texts(session_completer, "progress --session up") == ["'upper day'"]
+    assert texts(session_completer, "progress --session 'up") == ["'upper day'"]
+    assert texts(session_completer, "progress --session id") == []

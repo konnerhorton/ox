@@ -1,5 +1,11 @@
 # Unreleased
 
+- **See what changed since last time: `progress`.** Your 5 most recent named sessions, each against the previous
+  completed session with the same name: the movements whose sets changed, before and after in the log's notation
+  (`pullup  60lb 3x5 → BW 3x10`), the movements added or dropped, and a changed sRPE. A session with nothing
+  changed shows `no changes`. `--session upper-day` lists one name's whole history; `-n`, `-s/--since` and
+  `--until` choose which sessions to show. Notes and note-only lines aren't compared. In the REPL, Tab after
+  `--session` completes your session names. See "progress" in the plugin docs.
 - **See where this week's training load stands: `srpe -o load`.** Five rows: the last 7 days, this week so far,
   this week projected to a full week, the average of your last 8 full weeks, and your median week. The projection
   scales the week so far by how much of a week your log usually has done by the same weekday, and stays blank

@@ -77,3 +77,8 @@ living doc and delete it here.
 - [ ] **#21 Warnings on plots.** `PlotResult` carries no warnings, so `srpe -o plot` leaves planned sessions out
   without saying so, where every `srpe` table warns. Add `warnings` to `PlotResult` and print them above the
   plot, as for tables. Trigger: a second plot that has something to warn about.
+
+- [ ] **#22 `progress` layout.** The `change` cell runs up to about 50 characters, so at a third of a terminal
+  (70 columns) `rich` wraps it mid-value and cuts a long session name short (`lower-barbell-ad-…`). Options left
+  open: separate `before` and `after` columns, the date inside the session cell, and a column with the previous
+  session's date. Trigger: use testing of `progress`, or `repl-summary` laying out its recent-sessions panel.

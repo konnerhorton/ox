@@ -113,6 +113,7 @@ training that happened.
 - All analysis features are plugins (builtins or user-defined). Plugins receive `PluginContext(db, log)` and return `TableResult`, `TextResult`, or `PlotResult`
 - Plugin param `name`s are Python identifiers; the CLI flag is the name with `_` → `-` (`start_date` → `--start-date`, the only accepted spelling)
 - A plugin param named `movement` or `movements` gets movement-name completion in the REPL (`ox.completion`)
+- A plugin param named `session` gets completion of completed session names, inserted shell-quoted
 - Published docs (`docs/*.md` outside `docs/work/`, `README.md`) and `CHANGELOG.md` show only shipped plugins in
   examples; an intent's hypothetical plugins stay in its work file (`tests/test_mix.py` checks the known ones)
 - CLI commands: `plugins` to list available plugins, `query` for raw SQL. Plugins are invoked by name directly (e.g. `volume -m squat`)

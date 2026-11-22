@@ -2,9 +2,11 @@
 
 The first word completes commands and plugin names; words after a plugin name
 complete that plugin's long flags; the value after a movement flag completes
-movement names from the log; the word after `query` completes stored queries.
+movement names from the log, and after a session flag session names; the word
+after `query` completes stored queries.
 """
 
+import shlex
 from collections.abc import Iterable
 
 from prompt_toolkit.completion import CompleteEvent, Completer, Completion
@@ -15,6 +17,8 @@ from ox.sql_utils import flag_name
 
 # A plugin param with one of these names takes movement names as its value.
 MOVEMENT_PARAMS = ("movement", "movements")
+# A plugin param with one of these names takes a session name as its value.
+SESSION_PARAMS = ("session",)
 
 
 def _movement_note(entry: MovementIndexEntry) -> str:
@@ -47,11 +51,14 @@ class ReplCompleter(Completer):
         plugins: dict[str, dict],
         movements: list[MovementIndexEntry],
         queries: Iterable[str],
+        *,
+        session_names: Iterable[tuple[str, str]] = (),
     ):
         self.commands = list(commands)
         self.plugins = plugins
         self.movements = [(e.name, _movement_note(e)) for e in movements]
         self.queries = list(queries)
+        self.session_names = list(session_names)
 
     def get_completions(self, document: Document, complete_event: CompleteEvent):
         text = document.text_before_cursor
@@ -82,6 +89,9 @@ class ReplCompleter(Completer):
             seg = word.rsplit(",", 1)[-1]
             if ":" not in seg:
                 yield from _match(self.movements, seg)
+            return
+        if any(p["name"] in SESSION_PARAMS and prev in _param_flags(p) for p in params):
+            yield from _match_quoted(self.session_names, word)
             return
 
         if word.startswith("-"):
@@ -148,6 +158,20 @@ class SessionNameCompleter(Completer):
 
     def get_completions(self, document: Document, complete_event: CompleteEvent):
         yield from _match(self.names, document.text_before_cursor)
+
+
+def _match_quoted(options: list[tuple[str, str]], word: str):
+    """Like `_match`, but inserts each name shell-quoted, so a name with a space
+    arrives as one argument; a leading quote in `word` is ignored for matching."""
+    low = word.lstrip("'\"").lower()
+    for text, note in options:
+        if text.lower().startswith(low):
+            yield Completion(
+                shlex.quote(text),
+                start_position=-len(word),
+                display=text,
+                display_meta=note,
+            )
 
 
 def _match(options: list[tuple[str, str]], prefix: str):

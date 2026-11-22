@@ -224,13 +224,24 @@ def _load_builtins() -> None:
         formats,
         mix,
         movements,
+        progress,
         srpe,
         volume,
         weighin,
         wendler531,
     )
 
-    for mod in (volume, e1rm, weighin, wendler531, srpe, formats, movements, mix):
+    for mod in (
+        volume,
+        e1rm,
+        weighin,
+        wendler531,
+        srpe,
+        formats,
+        movements,
+        mix,
+        progress,
+    ):
         _register_descriptors(mod.register(), f"builtin:{mod.__name__}")
 
 
