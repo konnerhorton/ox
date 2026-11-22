@@ -90,3 +90,130 @@ ox> mix --since 2026-09-01 --until 2026-10-31
    configure `summary`, `sessions` and `plugins/mix.py`, none of which exist, and a builtin `mix` would shadow the
    file. This unit rewrites them around shipped plugins (`movements`, `mix`), and its close-out adds the rule to
    `CLAUDE.md` conventions.
+
+## Spec
+
+### Changes
+- **`src/ox/builtins/_entries.py` (new, private):** `definitions(db)`, `match_entry(...)` and `match_entries(...)`,
+  moved unchanged from `movements.py` (minus the leading underscore), so `mix` and `movements` share one
+  implementation. A refactor commit of its own. `_load_builtins` imports modules by name, so this module isn't
+  loaded as a plugin.
+- **`src/ox/builtins/mix.py` (new):** the `mix` builtin. Its function takes
+  `ctx, since="8w", until=None, today=None`. `today` is not a param; tests pass it, as with `movements`.
+- **`src/ox/plugins.py`:** `_load_builtins` imports `mix`.
+- **`docs/plugins.md`:** a `mix` section after `movements` (flags, columns, how a mixed session's AU splits, config
+  forms, warnings, one config example). "Configuring a Plugin" rewritten around shipped plugins (decision 8):
+  `@plugin "movements" "{'watch': ['tag:skill']}"`, a multi-line `mix` config, `@plugin "plugins/my_plugin.py"
+  "{'unit': 'kg'}"` for the file form, and the `plugin_config` code sample reads `my_plugin`'s config.
+- **`docs/getting-started.md`:** its config example uses `movements` and `mix`.
+- **`CHANGELOG.md`** Unreleased: the `mix` plugin; the "Configure a plugin" entry's example becomes
+  `@plugin "plugins/my_plugin.py" "{'unit': 'kg'}"`.
+- **`SPEC.md`:** unchanged.
+
+### Decisions
+Intent decisions 1–8 hold; these make them exact.
+
+1. **A session holds a category** when one of its movement entries is a movement in that category. Every completed
+   session in the window counts: block sessions and single-line entries, with or without sets, read from `sessions`
+   joined to `movements` (not the `training` view). Planned sessions don't count.
+2. **Categories.** `categories` in the config is either:
+   - a list of strings: each string `s` is a category named `s` holding the entries `['tag:s']`; or
+   - a dict from a category name to a list of entries (names, patterns, `tag:<t>`, as in `movements`).
+   Rows follow config order.
+3. **Columns** `category`, `days`, `sessions`, `AU`, `AU %`:
+   - `days`: distinct dates in the window with a session holding the category.
+   - `sessions`: sessions in the window holding it.
+   - `AU`: the category's share of each session's sRPE load (rating × duration in minutes), summed, shown rounded
+     to a whole number (`round`). A session without `srpe:` adds nothing.
+   - `AU %`: the category's AU over the total AU × 100, from unrounded values, one decimal. Rounded shares may sum
+     to 99.9 or 100.1. Blank in every row when the total AU is 0.
+4. **Splitting a session's AU** (intent decision 3). Each movement entry in the session has weight 1, shared
+   equally among its movement's categories (a movement in two categories gives each 0.5), or given wholly to
+   `(uncategorized)` when it is in none. A category gets `AU × its weights ÷ the number of entries`. The same
+   movement entered twice is two entries. A session with no movement entries gives all its AU to
+   `(uncategorized)`.
+5. **`(uncategorized)` row,** after the categories, when a session in the window holds an uncategorized entry or has
+   no entries. Its `days` and `sessions` count those sessions. Every configured category shows, with zeros if
+   nothing in the window holds it.
+6. **`(total)` row,** last: distinct days and sessions in the window, the total AU, and `100.0` (blank when the
+   total AU is 0).
+7. **Window:** `-s/--since` (default `8w`) and `--until`, through `time_window(since, until, today)`, its errors
+   as they are.
+8. **Warnings** (on the table, each once per call; the table still prints from what's left):
+   - no config, or no `categories`: `no categories configured for mix`, and no rows.
+   - a config that isn't a dict: `mix config must be a dict; ignored`, then as for no config.
+   - an unknown key: `mix config: unknown key 'x'`.
+   - `categories` that is neither a list of strings nor a dict: `mix config: 'categories' must be a list of tags or
+     a dict of lists of entries`, then as for no config. A dict value that isn't a list of strings:
+     `mix config: category 'x' must be a list of strings; ignored`.
+   - an entry that matches nothing: `category '<name>': '<entry>' matches no movement` (for the list form, the
+     entry is `tag:<name>`).
+   - a movement in a session in the window that is in no category: `'<movement>' is in no category`; in more than
+     one: `'<movement>' is in 2 categories: a, b`, categories in config order. Movements outside the window
+     don't warn.
+
+### Acceptance criteria
+Golden values use `today = 2026-11-22`; `--since 8w` starts 2026-09-28 (`time_window`: 56 days back is 09-27, and
+`--since` starts the day after). Fixture, worked by hand:
+
+| movement | tags |
+|---|---|
+| `squat` | `strength` |
+| `pullup` | `strength`, `pull` |
+| `handstand`, `l-sit` | `skill` |
+| `bike` | `conditioning` |
+| `jump-rope` | `conditioning`, `skill` |
+| `bjj-roll` | `bjj` |
+| `mystery` | (no definition) |
+
+| | date | kind | sRPE (AU) | entries |
+|---|---|---|---|---|
+| A | 11-20 | block `upper` | 7, PT60M (420) | handstand, l-sit, pullup, squat |
+| B | 11-18 | block `lower` | 6, PT50M (300) | squat, bike, jump-rope |
+| C | 11-18 | single-line | | handstand |
+| D | 11-15 | block `bjj-nogi` | 8, PT90M (720) | bjj-roll, a note only (no sets) |
+| I | 11-12 | block `walk` | 3, PT30M (90) | none |
+| E | 11-10 | single-line | | mystery |
+| H | 09-28 | single-line | | squat |
+| G | 09-27 | block | 5, PT40M (200) | squat |
+| F | 11-22 | block, `completed: false` | 9, PT60M (540) | squat |
+
+Config: `{'categories': ['strength', 'skill', 'conditioning', 'bjj']}`.
+
+AU shares by hand: A gives strength 2/4 and skill 2/4 of 420 (210 each). B's weights are strength 1,
+conditioning 1 + 0.5, skill 0.5, over 3 entries: 100, 150 and 50. D gives bjj 720; I gives (uncategorized) 90.
+
+1. **Default window:**
+
+   | category | days | sessions | AU | AU % |
+   |---|---|---|---|---|
+   | strength | 3 | 3 | 310 | 20.3 |
+   | skill | 2 | 3 | 260 | 17.0 |
+   | conditioning | 1 | 1 | 150 | 9.8 |
+   | bjj | 1 | 1 | 720 | 47.1 |
+   | (uncategorized) | 2 | 2 | 90 | 5.9 |
+   | (total) | 6 | 7 | 1530 | 100.0 |
+
+   Warnings: `'jump-rope' is in 2 categories: skill, conditioning` and `'mystery' is in no category`. G (outside the
+   window) and F (planned) don't count; D (no sets), I (no entries) and the single-line entries do. B and C share
+   11-18, so skill has 2 days from 3 sessions.
+2. **`--since 2026-11-16`:** strength 2, 2, 310, 43.1; skill 2, 3, 260, 36.1; conditioning 1, 1, 150, 20.8;
+   bjj 0, 0, 0, 0.0; no `(uncategorized)` row; (total) 2, 3, 720, 100.0. Only the jump-rope warning.
+3. **`--until 2026-09-30`:** strength 1, 1, 0, blank; skill, conditioning and bjj 0, 0, 0, blank; (total) 1, 1, 0,
+   blank.
+4. **Dict form:** `{'categories': {'lifting': ['squat', 'pull*'], 'other': ['tag:skill', 'tag:nope']}}`, default
+   window: lifting 3, 3, 310, 20.3; other 2, 3, 310, 20.3; (uncategorized) 4, 4, 910, 59.5; (total) 6, 7, 1530,
+   100.0. Warnings: `category 'other': 'tag:nope' matches no movement`, and `is in no category` for bike, bjj-roll
+   and mystery.
+5. **Config warnings:** each case in decision 8 gives its message. No config, a list config and
+   `{'categories': 'strength'}` give no rows. `{'categories': {'a': ['squat'], 'b': 'x'}}` shows `a` and warns about
+   `b`. An unknown key warns and changes nothing else.
+6. **Rounding:** a session with AU 100 split over three single-category entries shows 33 in each row and
+   33.3 in each `AU %`.
+7. **Through the CLI:** `mix` is listed by `plugins`; `parse_plugin_args` accepts `-s 4w --until 2026-11-01`;
+   `mix --since 8x` prints `time_window`'s red error and the REPL carries on.
+8. **`movements` unchanged** after the refactor: its tests pass untouched.
+9. **`example.ox` and `advanced.ox`:** `mix` runs on each and gives the no-config warning and no rows.
+10. **Docs:** no published file (`docs/*.md` outside `docs/work/`, `README.md`, `CHANGELOG.md`) holds
+    `@plugin "summary"`, `sessions -n` or `plugins/mix.py`.
+11. Full test suite and ruff pass.
