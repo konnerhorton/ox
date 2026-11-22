@@ -235,3 +235,62 @@ Each case passes `today` and, where shown, `since`/`until`. A blank AU is `None`
     under "Changes".
 13. Checked by eye in the test step: `srpe -o load` on the author's log reads well at a third of a terminal width
     (decision 6).
+
+## Plan
+
+Four build commits. Steps 1–2 on Sonnet, then a new session for steps 3–4 on Opus. Each commit passes
+`uv run pytest` and `uv run ruff check src/ tests/`. All code is in `src/ox/builtins/srpe.py`; all new tests are in
+`tests/test_srpe.py` unless named otherwise.
+
+### 1. `srpe-load: count completed sessions only, warn about planned` (Sonnet)
+- `_extract_srpe_data`: add `AND completed = 1` to its query.
+- New `_planned_warning(db) -> tuple[str, ...]`: the planned sessions with `srpe:` (whole log, earliest first),
+  worded as spec decision 9; `()` when there are none.
+- `srpe_report`: every `TableResult` it returns, empty ones included, carries those warnings (build the result,
+  then `dataclasses.replace(result, warnings=...)` at a single return point, or pass them in each branch). Plot
+  results are unchanged.
+- Tests: the `load_log` fixture (golden values table, with the planned 02-27 session) and a four-planned-session
+  log. `test_planned_not_counted` (G10's monthly row; and `acwr`, `monotony`, `strain` totals don't include
+  the 300), `test_planned_warning` (singular on every table output, the empty one too; plural with `…`; plot
+  has none). AC 10.
+
+### 2. `srpe-load: start weeks on Sunday` (Sonnet)
+- New `_week_start(d: date) -> date`: the Sunday on or before `d` (`d - timedelta(days=(d.weekday() + 1) % 7)`).
+- `_compute_period`: `weekly` returns `_week_start(d)`; `weekly-num` uses `%Y-W%U`.
+- `_weekly_daily_buckets`: keys weeks by `_week_start`.
+- Docstrings that say Mon–Sun now say Sun–Sat.
+- Tests: `test_weekly_starts_sunday`, `test_weekly_num_sunday`, `test_monotony_strain_sunday_weeks` (G9).
+  `tests/test_time_windows.py`: in `test_srpe_table_partial_first_bin` and
+  `test_srpe_weekly_outputs_partial_first_week`, the week label `2025-01-13` becomes `2025-01-12`. `advanced.ox`
+  has no Sunday sessions, so its weekly groups and their numbers don't change; if one does, stop and check it by
+  hand against the file, don't take the new value from the code. AC 9, 11.
+
+### 3. `srpe-load: add the load output` (Opus)
+- New `_load_report(data, as_of: date, since: date | None) -> TableResult`, data as from `_extract_srpe_data`,
+  implementing spec decisions 1–7: daily AU, `W0 = _week_start(as_of)`, `k`, the full weeks in `[S, W0 − 1]`, the
+  pooled share, the 25% threshold, the 8-week average and the median week (`statistics.median`), the notes.
+  Small helpers for the full weeks and the notes if it reads better; no new module.
+- `srpe_report`: `"load"` in `_valid_outputs`; a `today: date | None = None` keyword, passed to
+  `time_window(since, until, today)`; for `load`, `as_of = span.end or today or date.today()` and
+  `since = span.start`. The docstring and the module's usage list name `-o load`.
+- Tests: the `ten_weeks` fixture; `test_load_g1`, `test_load_default_start`, `test_load_threshold`,
+  `test_load_as_of`, `test_load_since`, `test_load_saturday`, `test_load_empty`, `test_load_eight_weeks`, each
+  asserting the rows of its golden case exactly. `test_load_as_of` runs G1 both through `today` and through
+  `--until 2025-02-25` with a later `today`. AC 1–8.
+
+### 4. `srpe-load: document the load output, close out` (Opus)
+- `docs/plugins.md` `srpe` section: `ox> srpe -o load` and `srpe -o load --since 2026-09-01` in the examples;
+  `load` in the param table; a **load** entry under output modes (the five rows, how the projection works and
+  when it's blank, what `--since` and `--until` do to it); a line that weeks run Sunday–Saturday; one that planned
+  sessions don't count and warn.
+- `CHANGELOG.md` Unreleased: the entries listed under spec "Changes".
+- `STATUS.md`: Next becomes `progress`; the Done "Data and analysis" bullet mentions `srpe`'s load output.
+- Test step: run `srpe -o load` on the author's log by script (CLAUDE.md: `ox.cli.load_log`, then the plugin
+  function) and show it to the user rendered at about a third of a terminal width, to settle spec decision 6
+  (AC 13). A change to rows or notes goes in this commit, with the spec and tests updated to match.
+- Report each acceptance criterion as met or not.
+
+### Notes for the build
+- The shared SQL bins in `ox.sql_utils.TIME_BINS` already put `weekly` on Sunday (`%w`), which `volume` and
+  `e1rm` use, so this unit makes `srpe` agree with them. Their `weekly-num` is still Monday-based (`%W`); that is
+  outside this unit and isn't changed here.
