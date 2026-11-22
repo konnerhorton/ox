@@ -193,3 +193,63 @@ Golden values use `today = 2026-11-22`. Fixture, worked by hand (all completed u
 9. **`example.ox` and `advanced.ox`:** `progress` runs on each without error.
 10. **Docs:** `docs/plugins.md` has a `progress` section; no published file shows `@plugin "summary"`.
 11. Full test suite and ruff pass.
+
+## Plan
+
+All three steps on Opus in one session: step 1 is the comparison and its edge cases, and steps 2 and 3 are too small
+to be worth a session boundary for Sonnet.
+
+### 1. `progress: add the progress builtin` (Opus)
+- `src/ox/builtins/progress.py` (new), following `movements.py`'s layout:
+  - module docstring: what it shows, usage (`progress`, `progress --session upper-gymnastics --since 6m`), and that
+    it records changes without judging them;
+  - `_sets(m)`: the comparison key, a tuple of `(reps, weight, duration, distance)` per set (decision 2);
+  - `_notation(m)`: `Movement(m.name, m.sets, None).to_ox()` after `name: ` (decision 4);
+  - `_srpe(s)`: `f"{rating} {format_iso_duration(duration)}"`, or None;
+  - `_changes(prev, cur) -> list[tuple[str, str]]`: drop entries with no sets from both sides; pair by name in order
+    (a per-name queue of the previous entries); changed and added in the current order, then the unpaired previous
+    entries as dropped, then the `(srpe)` row; `[("", "no changes")]` when empty (decisions 2–4);
+  - `progress_report(ctx, session=None, limit=None, since=None, until=None, today=None)`: `limit < 1` raises; the
+    window from `time_window`; completed named sessions in `(date, log order)` order (`sorted` is stable over
+    `ctx.log.sessions`); walk them once, keeping the last session per name, to pair each with its previous; keep
+    those matching `session` and inside the window; newest first; cut to `limit`, or 5 when `session`, `since` and
+    `until` are all None; one row per change, `date` and `session` only on a session's first row; the
+    unknown-name warning when `session` names no completed session in the whole log (decisions 1, 5–8);
+  - `register()`: name `progress`, params `session` (str), `limit` (int, short `n`), `SINCE_PARAM`, `UNTIL_PARAM`.
+- `src/ox/plugins.py`: `_load_builtins` imports and registers `progress`.
+- `tests/test_progress.py` (new), in the style of `tests/test_mix.py` (an inline `FIXTURE` holding sessions A–J,
+  `make_ctx`, `run` with `today=TODAY`):
+  - AC 1: the default table, row for row;
+  - AC 2, AC 3: `--session upper`, with and without `--since 2026-11-05`;
+  - AC 4: `--since 2w` (four sessions, no limit of 5) and `--until 2026-11-08`;
+  - AC 5: `-n 2`; `-n 0` raises;
+  - AC 6: `nope` and `Upper` warn with no rows; `upper --until 2026-10-31` gives no rows and no warning;
+  - AC 7: one small log per case (repeated movement, spelling only, same-day pair, sRPE added);
+  - AC 8 (plugin part): listed by `plugins`; `parse_plugin_args` with `--session "upper day" -n 3 -s 6m --until
+    2026-11-01`; `run_plugin` with `--since 8x` prints the error;
+  - AC 9: `example.ox` and `advanced.ox` run without error.
+- Full suite and ruff (AC 11).
+
+### 2. `completion: complete session names after --session` (Opus)
+- `src/ox/completion.py`: `SESSION_PARAMS = ("session",)`; `ReplCompleter` takes `session_names` as a keyword with
+  default `()` (existing call sites and tests keep working), as `(name, note)` pairs; after a `session` param's flag,
+  `_match` over them, the inserted text `shlex.quote(name)` so a name with a space arrives as one word.
+- `src/ox/cli.py`: `build_completer` passes `_session_name_index(log)` without the `planned` entries.
+- `tests/test_completion.py`: AC 8 (completion part): `progress --session ` offers completed names latest first
+  with their dates, quotes `upper day`, and leaves out a name used only in a planned session.
+- `docs/cli-reference.md`, "Tab completion": a bullet for `--session`.
+- `CLAUDE.md` Conventions: a param named `session` gets session-name completion, next to the `movement` line.
+
+### 3. `progress: document progress, close out` (Opus)
+- `docs/plugins.md`: a `progress` section after `mix`: what it shows, flags table (`--session`, `-n/--limit`,
+  `-s/--since`, `--until`, with the default-limit rule), columns, what counts as a change (no-set entries, notes,
+  pairing by name), and an example output from `examples/advanced.ox` or a made-up log (not the author's).
+- `tests/test_progress.py`: AC 10, `docs/plugins.md` has a `### \`progress\`` heading.
+- Close-out:
+  - `CHANGELOG.md` Unreleased: a `progress` entry in the user's words.
+  - `STATUS.md`: `progress` into Done (the builtins list); Next becomes `repl-summary`, its line saying all its
+    prerequisite units are merged.
+  - `docs/work/TODO.md`: the deferred layout (spec decision 9: `before`/`after` columns, the date in the session
+    cell, the previous session's date), triggered by use testing or `repl-summary`'s panel layout.
+  - `SPEC.md`: unchanged.
+- Look at the rendered table in the REPL once, on the author's log (locally) and at a narrow width, before closing.
