@@ -217,3 +217,62 @@ conditioning 1 + 0.5, skill 0.5, over 3 entries: 100, 150 and 50. D gives bjj 72
 10. **Docs:** no published file (`docs/*.md` outside `docs/work/`, `README.md`, `CHANGELOG.md`) holds
     `@plugin "summary"`, `sessions -n` or `plugins/mix.py`.
 11. Full test suite and ruff pass.
+
+## Plan
+
+All three steps on Opus in one session: step 1 is small, so a session boundary to build it on Sonnet would cost
+more than it saves.
+
+### 1. `movements: move entry matching to a shared module` (Opus)
+- `src/ox/builtins/_entries.py` (new): `definitions(db)`, `match_entry(entry, names, tags)` and
+  `match_entries(entries, names, tags, warnings, prefix="")`, moved from `movements.py` with their docstrings and
+  the leading underscore dropped. Module docstring: the entry syntax (name, pattern, `tag:<t>`), shared by the
+  builtins that take entries.
+- `src/ox/builtins/movements.py`: import them from `ox.builtins._entries`; drop the moved code and the `fnmatch`
+  import.
+- No behavior change and no new tests: `tests/test_movements.py` passes untouched (AC 8).
+
+### 2. `mix: add the mix builtin, training mix by category` (Opus)
+- `src/ox/builtins/mix.py` (new), following `movements.py`'s layout:
+  - module docstring with usage and the config forms;
+  - `_read_config(raw) -> (categories: dict[str, list[str]] | None, warnings)`: spec decisions 2 and 8 (dict check,
+    unknown keys, list form → `{s: [f"tag:{s}"]}`, dict form with per-category value checks);
+  - `_sessions(db, window)`: completed sessions in the window with `date`, AU (`srpe_rating ×
+    srpe_duration_seconds / 60`, or 0), and their movement entries in order, as a `LEFT JOIN` of `sessions` to
+    `movements` so a session with no entries still appears (decisions 1, 4);
+  - `mix_report(ctx, since="8w", until=None, today=None)`: `time_window`; resolve each category's entries with
+    `match_entries` over trained ∪ defined names; map each movement to its categories (config order); accumulate
+    per row the set of dates, the set of session ids and the AU share (decision 4); the in-no-category and
+    in-several-categories warnings for movements in the window (decision 8); build rows in config order, then
+    `(uncategorized)` if any, then `(total)` (decisions 3, 5, 6); `AU` with `round`, `AU %` with one decimal or
+    `""` when the total is 0;
+  - `register()`: name `mix`, params `{**SINCE_PARAM, "default": "8w"}` and `UNTIL_PARAM` from `ox.sql_utils`
+    (`SINCE_PARAM`'s own default is `None`).
+- `src/ox/plugins.py`: `_load_builtins` imports and registers `mix`.
+- `tests/test_mix.py` (new), in the style of `tests/test_movements.py` (an inline `FIXTURE`, `make_ctx`, `run`
+  with `today=TODAY`):
+  - AC 1: the default table, row for row, and its two warnings;
+  - AC 2, AC 3: `--since 2026-11-16`, `--until 2026-09-30`;
+  - AC 4: the dict form, rows and warnings;
+  - AC 5: one test per config-warning case (parametrized where the outcome is "no rows");
+  - AC 6: the rounding case, its own small log;
+  - AC 7: listed by `plugins`; `parse_plugin_args` with `-s 4w --until 2026-11-01`; `run_plugin` with
+    `--since 8x` prints the error;
+  - AC 9: `example.ox` and `advanced.ox` give the no-config warning and no rows.
+- Full suite and ruff (AC 11).
+
+### 3. `mix: document mix, fix config examples, close out` (Opus)
+- `docs/plugins.md`: the `mix` section after `movements`; "Configuring a Plugin" examples and the `plugin_config`
+  code sample rewritten (spec "Changes").
+- `docs/getting-started.md`: its config example.
+- `CHANGELOG.md` Unreleased: a `mix` entry in the user's words; the "Configure a plugin" entry's example.
+- `tests/test_mix.py`: AC 10, a test that reads the published files (`docs/*.md`, `README.md`, `CHANGELOG.md`) and
+  finds none of `@plugin "summary"`, `sessions -n` and `plugins/mix.py`. No docs test exists to extend.
+- Close-out:
+  - `STATUS.md`: `mix` into "Done" (the builtins list); "Next" moves to the `srpe` load output; the
+    `repl-summary` line drops `mix` from its prerequisites.
+  - `CLAUDE.md` conventions (intent decision 8): published docs and the CHANGELOG show only shipped plugins;
+    an intent's hypothetical examples stay in its work file.
+  - `SPEC.md`: unchanged (spec "Changes").
+  - `docs/work/TODO.md`: nothing deferred with a trigger, unless the build turns something up.
+- Look at the rendered table in the REPL on `examples/advanced.ox` with a config, once, before closing.
