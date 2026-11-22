@@ -443,3 +443,77 @@ def test_acwr_report_direct():
     acwr = last_row[3]
     # Acute should be higher than chronic due to spike
     assert acwr > 1.0
+
+
+# --- Planned sessions ---
+
+
+def _session(day, srpe, completed=True):
+    flag = "" if completed else "completed: false\n"
+    return f"@session\ndate: {day}\n{flag}srpe: {srpe}\nsquat: 135lb 3x5\n@end\n"
+
+
+LOAD_LOG_SESSIONS = [
+    ("2025-02-03", "5 PT40M"),  # Mon, 200
+    ("2025-02-05", "5 PT60M"),  # Wed, 300
+    ("2025-02-07", "5 PT20M"),  # Fri, 100
+    ("2025-02-10", "5 PT60M"),  # Mon, 300
+    ("2025-02-13", "10 PT60M"),  # Thu, 600
+    ("2025-02-20", "4 PT75M"),  # Thu, 300
+    ("2025-02-24", "5 PT60M"),  # Mon, 300
+    ("2025-02-25", "4 PT50M"),  # Tue, 200
+    ("2025-02-26", "6 PT50M"),  # Wed, 300
+]
+
+
+@pytest.fixture
+def load_log(tmp_path):
+    """Spec golden values: weeks from Sun 02-02 of 600, 900, 300 AU, then a current
+    week of 300 + 200 + 300, plus a planned session on 02-27 (5 × PT60M = 300)."""
+    content = "\n".join(_session(d, s) for d, s in LOAD_LOG_SESSIONS)
+    content += "\n" + _session("2025-02-27", "5 PT60M", completed=False)
+    return _make_ctx(content, tmp_path)
+
+
+TABLE_OUTPUTS = ["table", "acwr", "monotony", "strain"]
+ONE_PLANNED = ("1 planned session has an srpe: line and isn't counted: 2025-02-27",)
+
+
+def test_planned_not_counted(load_log):
+    """AC 10, G10: February is 9 sessions, 2600 AU, without the planned 300."""
+    rows = srpe_report(load_log, bin="monthly").rows
+    assert rows == [("2025-02", 9, 2600.0, 288.9, 600.0)]
+    assert all(r[0] != "2025-02-27" for r in srpe_report(load_log, output="acwr").rows)
+    for output in ("monotony", "strain"):
+        weeks = srpe_report(load_log, output=output).rows
+        assert sum(r[1] for r in weeks) == 2600.0
+
+
+@pytest.mark.parametrize("output", TABLE_OUTPUTS)
+def test_planned_warning(load_log, output):
+    """AC 10: every table output warns, the empty one too."""
+    assert srpe_report(load_log, output=output).warnings == ONE_PLANNED
+    empty = srpe_report(load_log, output=output, until="2025-02-01")
+    assert empty.rows == []
+    assert empty.warnings == ONE_PLANNED
+
+
+def test_planned_warning_plural(tmp_path):
+    days = ["2025-03-04", "2025-03-01", "2025-03-03", "2025-03-02"]
+    content = _session("2025-02-28", "5 PT30M") + "\n"
+    content += "\n".join(_session(d, "5 PT30M", completed=False) for d in days)
+    ctx = _make_ctx(content, tmp_path)
+    assert srpe_report(ctx).warnings == (
+        "4 planned sessions have an srpe: line and aren't counted: "
+        "2025-03-01, 2025-03-02, 2025-03-03, …",
+    )
+    assert srpe_report(ctx).rows[0][1] == 1
+
+
+def test_planned_warning_not_on_plot(load_log):
+    assert isinstance(srpe_report(load_log, output="plot"), PlotResult)
+
+
+def test_no_planned_no_warning(srpe_session_log_content, tmp_path):
+    ctx = _make_ctx(srpe_session_log_content, tmp_path)
+    assert srpe_report(ctx).warnings == ()

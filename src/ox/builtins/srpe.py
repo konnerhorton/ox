@@ -17,6 +17,7 @@ Usage:
     srpe --since 2025-01-01 --until 2025-12-31
 """
 
+import dataclasses
 import math
 from collections import defaultdict
 from datetime import date as _date, timedelta as _timedelta
@@ -27,7 +28,10 @@ from ox.sql_utils import SINCE_PARAM, UNTIL_PARAM, time_window
 
 
 def _extract_srpe_data(ctx: PluginContext) -> list[tuple[str, float, float, float]]:
-    """Extract all sRPE entries from the database.
+    """Extract the sRPE entries of completed sessions from the database.
+
+    Planned sessions (`completed: false`) are left out: their rating is a
+    guess, not load.
 
     Returns list of (date, rating, duration_minutes, AU).
     """
@@ -36,6 +40,7 @@ def _extract_srpe_data(ctx: PluginContext) -> list[tuple[str, float, float, floa
         SELECT date, srpe_rating, srpe_duration_seconds
         FROM sessions
         WHERE srpe_rating IS NOT NULL AND srpe_duration_seconds IS NOT NULL
+          AND completed = 1
         ORDER BY date
         """
     ).fetchall()
@@ -45,6 +50,32 @@ def _extract_srpe_data(ctx: PluginContext) -> list[tuple[str, float, float, floa
         duration_min = duration_seconds / 60
         results.append((date_str, float(rating), duration_min, rating * duration_min))
     return results
+
+
+def _planned_warning(ctx: PluginContext) -> tuple[str, ...]:
+    """A warning naming the planned sessions that carry an `srpe:` line.
+
+    Covers the whole log, whatever the window; earliest first, the first three
+    dates and then `…`. Empty when there are none.
+    """
+    dates = [
+        r[0]
+        for r in ctx.db.execute(
+            """
+            SELECT date FROM sessions
+            WHERE srpe_rating IS NOT NULL AND completed = 0
+            ORDER BY date
+            """
+        ).fetchall()
+    ]
+    if not dates:
+        return ()
+    shown = ", ".join(dates[:3]) + (", …" if len(dates) > 3 else "")
+    if len(dates) == 1:
+        return (f"1 planned session has an srpe: line and isn't counted: {shown}",)
+    return (
+        f"{len(dates)} planned sessions have an srpe: line and aren't counted: {shown}",
+    )
 
 
 def _daily_au(data: list[tuple[str, float, float, float]]) -> dict[_date, float]:
@@ -271,7 +302,23 @@ def srpe_report(
         output: Output format ("table", "plot", "acwr", "monotony", "strain")
         since: Start of the window (see `ox.sql_utils.time_window`)
         until: End of the window
+
+    Only completed sessions count. Every table carries a warning when the log
+    has planned sessions with an `srpe:` line.
     """
+    result = _srpe_result(ctx, bin, output, since, until)
+    if isinstance(result, TableResult):
+        result = dataclasses.replace(result, warnings=_planned_warning(ctx))
+    return result
+
+
+def _srpe_result(
+    ctx: PluginContext,
+    bin: str,
+    output: str,
+    since: str | None,
+    until: str | None,
+):
     span = time_window(since, until)
     _valid_outputs = ("table", "plot", "acwr", "monotony", "strain")
     if output not in _valid_outputs:
