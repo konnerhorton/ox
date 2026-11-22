@@ -10,7 +10,8 @@ from ox.plugins import PLUGINS, load_plugins
 from ox.sql_utils import parse_plugin_args
 
 TODAY = date(2026, 11, 22)
-EXAMPLES = Path(__file__).parent.parent / "examples"
+ROOT = Path(__file__).parent.parent
+EXAMPLES = ROOT / "examples"
 COLUMNS = ["date", "session", "movement", "change"]
 
 FIXTURE = """\
@@ -265,3 +266,8 @@ def test_examples(name):
     _, _, ctx = load_log(EXAMPLES / name)
     result = PLUGINS["progress"]["fn"](ctx)
     assert result.columns == COLUMNS
+
+
+# AC 10
+def test_documented():
+    assert "### `progress`" in (ROOT / "docs" / "plugins.md").read_text()

@@ -411,6 +411,67 @@ ox> mix --since 2025-01-01
 6 row(s)
 ```
 
+### `progress`
+
+What changed in your recent sessions, each against the previous session with the same name: the movements whose
+sets changed, shown before and after in the log's notation, the movements added or dropped, and the sRPE. It
+records the changes and doesn't judge them: no column says whether a change went up or down.
+
+```
+ox> progress
+ox> progress --session upper-gymnastics --since 6m
+ox> progress -n 10
+```
+
+| Param | Default | Options |
+|---|---|---|
+| `--session` | none (every name) | One session name, matched exactly (case included); quote a name with a space |
+| `-n/--limit` | 5, or none with `--session`, `--since` or `--until` | Keep the newest N sessions |
+| `-s/--since` | none (no start) | The window's start: `30d`, `8w`, `6m`, `1y` or a date |
+| `--until` | none (no end) | The window's end, in the same forms |
+
+Only completed sessions with a `name:` are listed or compared. Single-line entries and other unnamed sessions have
+nothing to compare with, and planned sessions (`completed: false`) are skipped, so a session is compared with the
+last completed one of its name. The window limits which sessions are listed, not what they're compared with: the
+previous session may fall before `--since`. With `--session`, a name that no completed session has prints a
+warning.
+
+**Columns:** one row per change, newest session first.
+
+- **date**, **session**: on a session's first row only, so each session reads as a group.
+- **movement**: the movement, or `(srpe)` for the session's sRPE; blank for a session's only row when nothing
+  changed or it's the first session of its name.
+- **change**: `<before> → <after>` for a changed movement (`60lb 3x5 → BW 3x10`), `added: <sets>` or
+  `dropped: <sets>`, the same for sRPE (`6 PT45M → 7 PT50M`), `no changes`, or `first session`.
+
+**What counts as a change.** A movement's sets are compared rep for rep, with their weight, duration and distance;
+spelling doesn't matter (`5x5` and `5/5/5/5/5` are the same). Notes are never compared, nor are a session's
+`note:`, `format:` or `srpe:` note. Movement entries with no sets (a note only, such as a BJJ technique line) are
+left out, so their coming and going isn't reported. Entries pair by name in order: a second `squat` line in a
+session pairs with the second `squat` line in the previous one, or shows as added.
+
+```
+ox> progress
+
+  date         session          movement       change
+ ────────────────────────────────────────────────────────────────────
+  2025-02-28   Upper Heavy      pullup         25lb 5x3 → 25lb 4x4
+                                (srpe)         8 PT1H → 8 PT55M
+  2025-02-27   Lower Volume     burpee         added: BW 5x10
+                                goblet-squat   dropped: 32kg 5x10
+  2025-02-25   Upper KB         kb-oh-press    32kg 5x4 → 32kg 6x5
+                                kb-snatch      24kg 6x6 → 32kg 5x5
+                                pullup         BW 5x8 → 15lb 5x5
+                                kb-tgu         24kg 4x1 → 32kg 4x1
+                                (srpe)         6 PT45M → 7 PT50M
+  2025-02-24   Lower Strength   squat          175lb 4x5 → 185lb 5x5
+                                deadlift       205lb 3x5 → 225lb 4x3
+                                (srpe)         6 PT50M → 7 PT55M
+  2025-02-20   Light KB                        first session
+
+13 row(s)
+```
+
 ## Loading Plugins
 
 Plugins come from two sources:
