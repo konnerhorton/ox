@@ -24,8 +24,8 @@ Config (an entry is a movement name, a pattern with `*`, `?` or `[`, or
 
 import statistics
 from datetime import date
-from fnmatch import fnmatchcase
 
+from ox.builtins._entries import definitions, match_entries
 from ox.plugins import PluginContext, TableResult
 from ox.sql_utils import Window, time_window
 
@@ -57,44 +57,6 @@ def _training_dates(db, today: date) -> dict[str, list[date]]:
     for name, d in rows:
         dates.setdefault(name, []).append(date.fromisoformat(d))
     return dates
-
-
-def _definitions(db) -> tuple[list[str], dict[str, set[str]]]:
-    """The defined movement names, and each tag's defined movements."""
-    names = [r[0] for r in db.execute("SELECT name FROM movement_definitions")]
-    tags: dict[str, set[str]] = {}
-    for name, tag in db.execute(
-        "SELECT d.name, t.tag FROM movement_tags t "
-        "JOIN movement_definitions d ON d.id = t.movement_definition_id"
-    ):
-        tags.setdefault(tag, set()).add(name)
-    return names, tags
-
-
-def _match_entry(entry: str, names: list[str], tags: dict[str, set[str]]) -> set[str]:
-    """The names an entry matches: `tag:<t>`, a pattern, or an exact name."""
-    if entry.startswith("tag:"):
-        return set(tags.get(entry[len("tag:") :], ()))
-    if any(c in entry for c in "*?["):
-        return {n for n in names if fnmatchcase(n, entry)}
-    return {entry} if entry in names else set()
-
-
-def _match_entries(
-    entries: list[str],
-    names: list[str],
-    tags: dict[str, set[str]],
-    warnings: list[str],
-    prefix: str = "",
-) -> set[str]:
-    """The union of the entries' matches; each entry matching nothing warns."""
-    matched: set[str] = set()
-    for entry in entries:
-        found = _match_entry(entry, names, tags)
-        if not found:
-            warnings.append(f"{prefix}'{entry}' matches no movement")
-        matched |= found
-    return matched
 
 
 def _usual_gap(dates: list[date]) -> float | None:
@@ -231,7 +193,7 @@ def movements_report(
 
     watch, groups, warnings = _read_config(ctx.log.plugin_config("movements"))
     trained = _training_dates(ctx.db, today)
-    defined, tags = _definitions(ctx.db)
+    defined, tags = definitions(ctx.db)
     names = sorted(set(trained) | set(defined))
 
     rows_dates: list[tuple[str, list[date]]] = []
@@ -243,13 +205,13 @@ def movements_report(
         if entries is None:
             selected = names
         else:
-            selected = sorted(_match_entries(entries, names, tags, warnings))
+            selected = sorted(match_entries(entries, names, tags, warnings))
         rows_dates = [(n, trained.get(n, [])) for n in selected]
     elif not groups:
         warnings.append("no groups configured for movements")
     else:
         for group, entries in groups.items():
-            members = _match_entries(
+            members = match_entries(
                 entries, names, tags, warnings, f"group '{group}': "
             )
             dates = sorted({d for m in members for d in trained.get(m, [])})

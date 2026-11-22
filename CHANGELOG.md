@@ -1,5 +1,12 @@
 # Unreleased
 
+- **See your training mix: `mix`.** One row per category with the days, sessions and sRPE load (AU) that went to
+  it over the last 8 weeks, plus each category's share of the load. Name your categories by tag,
+  `@plugin "mix" "{'categories': ['strength', 'skill', 'conditioning']}"`, or as lists of movements, names or
+  patterns, `{'categories': {'strength': ['tag:strength', 'tag:power'], 'bjj': ['bjj-*']}}`. A session that mixes
+  categories splits its load by its movements, so the shares add up to 100%. `-s/--since` and `--until` change the
+  window: `mix --since 4w`. Single-line entries and note-only sessions count toward days and sessions. See "mix"
+  in the plugin docs.
 - **See what you've stopped training: `movements`.** One row per movement with its training days over the last 4
   weeks and 6 months, the last date you trained it, the days since, and its usual gap between training days. Rows
   sort so that what you trained often before and rarely lately comes first. `-m` picks movements by name, pattern
@@ -17,7 +24,7 @@
   `SINCE_PARAM`, `UNTIL_PARAM` and `time_window` from `ox.sql_utils`; see "Helpers" in the plugin docs.
 - **Fixed: the plugin docs gave `weighin -w`'s default as 7.** It is 0, which draws no rolling average.
 - **Configure a plugin from your log.** Put a config after a plugin's name, `@plugin "volume" "{'x': 1}"`, or
-  after the path that loads its file, `@plugin "plugins/mix.py" "{'categories': ['strength']}"`. The config is
+  after the path that loads its file, `@plugin "plugins/my_plugin.py" "{'unit': 'kg'}"`. The config is
   a Python literal in double quotes; it may span lines, and strings inside it use single quotes. A plugin reads
   it with `ctx.log.plugin_config(name)`. `lint` and the editor flag a config that doesn't parse, a name with
   no config, and a name configured twice; the REPL warns about these at startup and still starts. VS Code and
