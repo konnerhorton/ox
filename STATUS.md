@@ -1,19 +1,25 @@
 # Status
 
-**Next:** `one-shot-cli`, then `repl-summary`.
+**Next:** `repl-summary`: rewrite its stale `## Spec`.
 
 Last checkpoint: 2, after time-windows, 2026-11-21, `70fa26c`.
 
 ## In progress
 
-- **`repl-summary`** (branch, rebased onto `main` 2026-11-24; spec not yet rewritten). Direction chosen
-  (decision 18): waits for `one-shot-cli`, then panels printed at startup as a `PanelsResult`.
+- **`repl-summary`** (branch; `main` merged in after `one-shot-cli`, 2026-11-24). Direction chosen (decision
+  18): panels printed at startup as a `PanelsResult`. Next step: rewrite `## Spec` (marked stale) from intent
+  decisions 1–2, 8–13 and 18 and the settled points below, then the plan.
 - Settled for the spec rewrite: the BJJ skills panel (decision 12) is deferred to a TODO item;
   the default panels are `srpe -o load`, `progress -n 3`, `movements -n 8`, `mix`, `weighin -o stats`, with any that
   have no data left out; a failing panel shows a red one-line error (`error: RuntimeError: boom`). Open questions
   3–4 were settled by `plugin-config`. Lint doesn't check config contents (TODO #17), so a bad panel must report
   itself. Builtins accept `today=`, which `summary` can pass on to its panels for tests.
-- After this: run `project-checkpoint` (last one was before `movements`, `mix`, `srpe-load` and `progress`).
+- From `one-shot-cli`, to build on: `run_command(state, command, args) -> int` in `ox.cli` is the one dispatch for
+  the REPL and `ox <file> <command>`; results print on `console` (stdout), everything else on `err_console`
+  (stderr); `run_plugin` already turns any plugin exception into `error: <Type>: <message>`; `print_load_summary`
+  and `print_load_warnings` print the startup lines; `tests/repl_driver.py` drives the REPL through pipe input.
+- After this: run `project-checkpoint` (last one was before `movements`, `mix`, `srpe-load`, `progress` and
+  `one-shot-cli`).
 
 ## Open
 
@@ -40,7 +46,8 @@ Last checkpoint: 2, after time-windows, 2026-11-21, `70fa26c`.
 - **Time windows:** `-s/--since` and `--until` on `volume`, `e1rm`, `srpe`, `weighin`, parsed by `time_window`
   in `ox.sql_utils` for user plugins too.
 - **CLI:** REPL with `add`, `plugins`, `query`, `tables`, `lint`, `reload`, plugins by name, and
-  context-aware tab completion (movement and session names).
+  context-aware tab completion (movement and session names); the same commands one-shot from the shell,
+  `ox <file> <command> [args...]`, with results on stdout and exit codes (SPEC "CLI").
 - **Editors:** LSP (diagnostics, completion, folding); VSCode extension on the Marketplace
   (`konnerhorton.ox-training-log`); micro plugin, installed by hand.
 - **Distribution:** on PyPI as `ox-train` (v0.6.1); a `v*` tag releases through

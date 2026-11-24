@@ -257,7 +257,7 @@ def test_parses_full_flag_string():
 def test_bad_window_through_run_plugin(ctx, capsys):
     load_plugins(ctx.log)
     run_plugin(ctx, "progress", "--since 8x")
-    assert "--since: '8x'" in capsys.readouterr().out
+    assert "--since: '8x'" in capsys.readouterr().err
 
 
 # AC 9
