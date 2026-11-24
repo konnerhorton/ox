@@ -2,6 +2,7 @@
 
 import shlex
 import sqlite3
+import sys
 from dataclasses import dataclass, replace
 from datetime import date
 from importlib.metadata import version as _pkg_version
@@ -14,6 +15,7 @@ from rich import box
 from rich.table import Table
 from rich.text import Text
 from prompt_toolkit import PromptSession
+from prompt_toolkit.application import get_app_session
 from prompt_toolkit.key_binding import KeyBindings
 
 from ox.add import run_add
@@ -253,7 +255,7 @@ def load_log(file: Path) -> tuple[TrainingLog, sqlite3.Connection, PluginContext
 
 
 def print_load_summary(log: TrainingLog) -> None:
-    """Print the counts, user plugins and parse-error warning after a load."""
+    """Print the counts, user plugins and warnings after a load."""
     err_console.print(
         f"[green]✓[/green] Loaded {len(log.completed_sessions)} completed, "
         f"{len(log.planned_sessions)} planned sessions, "
@@ -263,10 +265,19 @@ def print_load_summary(log: TrainingLog) -> None:
         err_console.print(
             f"[green]✓[/green] Loaded user plugins: {', '.join(sorted(USER_PLUGINS))}"
         )
+    print_load_warnings(log, blank_line=True)
+
+
+def print_load_warnings(
+    log: TrainingLog, parse_errors: bool = True, blank_line: bool = False
+) -> None:
+    """Print user plugins that failed to load and, with `parse_errors`, the
+    parse-error count, on stderr."""
     for warning in LOAD_WARNINGS:
         err_console.print(warning, style="yellow", markup=False)
-    err_console.print()
-    if log.diagnostics:
+    if blank_line:
+        err_console.print()
+    if parse_errors and log.diagnostics:
         err_console.print(
             f"[yellow]Warning: {len(log.diagnostics)} parse error(s). "
             "Run 'lint' for details.[/yellow]\n"
@@ -551,24 +562,84 @@ def reload_session(state: Session) -> bool:
     return True
 
 
-@click.command()
-@click.argument("file", type=click.Path(exists=True, path_type=Path))
-@click.version_option(version=_pkg_version("ox-train"))
-def cli(file):
-    """Interactive training log analyzer.
+def has_terminal() -> bool:
+    """Whether `add` can prompt: stdin is a terminal, or a prompt_toolkit input
+    was supplied (tests pass a pipe). prompt_toolkit has no public check; its
+    own `create_app_session` reads `_input` the same way."""
+    return sys.stdin.isatty() or get_app_session()._input is not None
 
-    FILE: Path to training log file
+
+def run_once(file: Path, command: str, args: tuple[str, ...]) -> int:
+    """Load the log quietly, run one command and return its exit code."""
+    if command in REPL_ONLY:
+        err_console.print(f"{command} works only in the REPL", style="red")
+        return USAGE
+    if command == "add" and not args and not has_terminal():
+        err_console.print("add needs a terminal", style="red")
+        return FAILED
+    try:
+        log, db, ctx = load_log(file)
+    except Exception as e:
+        err_console.print(f"[red]✗[/red] Error loading file: {e}", style="red")
+        return FAILED
+    print_load_warnings(log, parse_errors=command != "lint")
+    arg_string = " ".join(args) if command == "query" else shlex.join(args)
+    state = Session(file=file, log=log, db=db, ctx=ctx)
+    try:
+        return run_command(state, command, arg_string)
+    finally:
+        state.db.close()
+
+
+class _OxCommand(click.Command):
+    """Shows the usage as `FILE [COMMAND [ARGS]...]`: ARGS only follow a COMMAND."""
+
+    def collect_usage_pieces(self, ctx: click.Context) -> list[str]:
+        return [self.options_metavar, "FILE", "[COMMAND [ARGS]...]"]
+
+
+@click.command(
+    cls=_OxCommand,
+    context_settings={"ignore_unknown_options": True, "allow_interspersed_args": False},
+)
+@click.argument("file", type=click.Path(exists=True, path_type=Path))
+@click.argument("command", required=False)
+@click.argument("args", nargs=-1, type=click.UNPROCESSED)
+@click.version_option(version=_pkg_version("ox-train"))
+@click.pass_context
+def cli(ctx, file, command, args):
+    """Plain text training log analyzer.
+
+    \b
+    ox FILE                    open the interactive REPL on FILE
+    ox FILE COMMAND [ARGS]...  run one command against FILE and exit
+
+    \b
+    Commands:
+      <plugin> [ARGS]   run a plugin by name (e.g. volume -m squat);
+                        `ox FILE plugins` lists them, `<plugin> --help`
+                        shows one's usage
+      query SQL|NAME    run SQL, or a stored query by name
+      lint              list parse errors (exit 1 on an error)
+      tables [-h]       list tables and views (-h: with columns)
+      plugins           list plugins
+      add               add a session (prompts on the terminal)
+
+    Results print on stdout, everything else on stderr. Exit codes: 0 the
+    command ran, 1 it failed, 2 the command line was wrong.
     """
-    # Parse the file once
+    if command is not None:
+        ctx.exit(run_once(file, command.lower(), args))
+
     try:
         err_console.print(f"[cyan]Loading {file}...[/cyan]")
-        log, db, ctx = load_log(file)
+        log, db, plugin_ctx = load_log(file)
         print_load_summary(log)
     except Exception as e:
         err_console.print(f"[red]✗[/red] Error loading file: {e}", style="red")
         raise click.Abort()
 
-    state = Session(file=file, log=log, db=db, ctx=ctx)
+    state = Session(file=file, log=log, db=db, ctx=plugin_ctx)
     session = PromptSession(completer=build_completer(log))
 
     console.print("Type 'help' for commands, 'exit' to quit\n")

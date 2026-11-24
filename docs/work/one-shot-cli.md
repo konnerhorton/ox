@@ -256,3 +256,13 @@ apart).
 - `STATUS.md`: remove the `one-shot-cli` block, Next becomes `repl-summary`, add the one-shot form to Done.
 - Look at the real output once, in a terminal and piped: `ox examples/example.ox volume -m squat`, `… | cat`,
   `… > /dev/null` (only stderr shows), `ox examples/example.ox lint; echo $?`.
+
+### Notes from the build
+- A `@plugin` file that fails to import or whose `register()` raises reports through `logging`
+  (`ox.plugins._load_module_from_path`), not `LOAD_WARNINGS`. With no handler configured, logging's last-resort
+  handler writes to stderr, so it meets decision 8, but pytest's log capture takes it, so AC 8's load-warning test
+  uses a `LOAD_WARNINGS` case instead (a config for an unknown plugin).
+- `ox --help` shows `FILE [COMMAND [ARGS]...]` through a small `click.Command` subclass; click's own usage line
+  would read `FILE [COMMAND] [ARGS]...`.
+- A parse error in a plugin's args now prints the message and then the usage line; before, only the message.
+- The one-shot lowercases the command as the REPL does, so both accept `Volume`.
