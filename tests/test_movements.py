@@ -296,7 +296,7 @@ def test_m_completes_after_comma(ctx):
 def test_bad_window_through_run_plugin(ctx, capsys):
     load_plugins(ctx.log)
     run_plugin(ctx, "movements", "--short 8x")
-    assert "--short: '8x'" in capsys.readouterr().out
+    assert "--short: '8x'" in capsys.readouterr().err
 
 
 # AC 12

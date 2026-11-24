@@ -309,7 +309,7 @@ def test_bad_value_prints_error(plugin, capsys):
     from ox.cli import run_plugin
 
     run_plugin(_ctx(EXAMPLE), plugin, "-m squat --since 8x")
-    out = " ".join(capsys.readouterr().out.split())
+    out = " ".join(capsys.readouterr().err.split())
     assert (
         "--since: '8x' isn't a window. "
         "Use a count and unit (30d, 8w, 6m, 1y) or a date (2026-01-01)"
@@ -392,7 +392,7 @@ def test_srpe_flags_parse(capsys):
         assert parse_plugin_args(params, args)["since"] == "8w"
     assert parse_plugin_args(params, "--until 2025-12-31")["until"] == "2025-12-31"
     run_plugin(_ctx(ADVANCED), "srpe", "-o acwr --since 8x")
-    assert "--since: '8x' isn't a window." in capsys.readouterr().out
+    assert "--since: '8x' isn't a window." in capsys.readouterr().err
 
 
 # --- user plugins (AC 12) ---------------------------------------------------

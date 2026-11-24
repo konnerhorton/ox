@@ -300,7 +300,7 @@ def test_bad_window_through_run_plugin(tmp_path, capsys):
     ctx = make_ctx(tmp_path)
     load_plugins(ctx.log)
     run_plugin(ctx, "mix", "--since 8x")
-    assert "--since: '8x'" in capsys.readouterr().out
+    assert "--since: '8x'" in capsys.readouterr().err
 
 
 # AC 9

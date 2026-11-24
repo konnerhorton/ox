@@ -44,6 +44,7 @@ from ox.plugins import (
 from ox.sql_utils import parse_plugin_args, plugin_usage
 
 console = Console()
+err_console = Console(stderr=True)
 
 DEFAULT_TABLE_BOX = box.SIMPLE
 
@@ -247,20 +248,20 @@ def load_log(file: Path) -> tuple[TrainingLog, sqlite3.Connection, PluginContext
 
 def print_load_summary(log: TrainingLog) -> None:
     """Print the counts, user plugins and parse-error warning after a load."""
-    console.print(
+    err_console.print(
         f"[green]✓[/green] Loaded {len(log.completed_sessions)} completed, "
         f"{len(log.planned_sessions)} planned sessions, "
         f"{len(log.weigh_ins)} weigh-in(s)"
     )
     if USER_PLUGINS:
-        console.print(
+        err_console.print(
             f"[green]✓[/green] Loaded user plugins: {', '.join(sorted(USER_PLUGINS))}"
         )
     for warning in LOAD_WARNINGS:
-        console.print(warning, style="yellow", markup=False)
-    console.print()
+        err_console.print(warning, style="yellow", markup=False)
+    err_console.print()
     if log.diagnostics:
-        console.print(
+        err_console.print(
             f"[yellow]Warning: {len(log.diagnostics)} parse error(s). "
             "Run 'lint' for details.[/yellow]\n"
         )
@@ -334,9 +335,9 @@ def render_result(result):
     """Render a plugin result to the console."""
     if isinstance(result, TableResult):
         for warning in result.warnings:
-            console.print(warning, style="yellow", markup=False)
+            err_console.print(warning, style="yellow", markup=False)
         if not result.rows:
-            console.print("[yellow]No results.[/yellow]\n")
+            err_console.print("[yellow]No results.[/yellow]\n")
             return
         table = Table(box=DEFAULT_TABLE_BOX)
         for col in result.columns:
@@ -356,7 +357,7 @@ def render_result(result):
 def run_plugin(ctx: PluginContext, plugin_name: str, arg_string: str):
     """Look up and execute a plugin by name."""
     if plugin_name not in PLUGINS:
-        console.print(f"[red]Unknown plugin: {plugin_name}[/red]")
+        err_console.print(f"[red]Unknown plugin: {plugin_name}[/red]")
         show_plugin_list()
         return
 
@@ -364,7 +365,7 @@ def run_plugin(ctx: PluginContext, plugin_name: str, arg_string: str):
 
     if not arg_string.strip() and any(p.get("required") for p in entry["params"]):
         usage = plugin_usage(plugin_name, entry)
-        console.print(f"[yellow]Usage: {usage}[/yellow]\n")
+        err_console.print(f"[yellow]Usage: {usage}[/yellow]\n")
         return
 
     try:
@@ -372,7 +373,7 @@ def run_plugin(ctx: PluginContext, plugin_name: str, arg_string: str):
         result = entry["fn"](ctx, **kwargs)
         render_result(result)
     except ValueError as e:
-        console.print(f"[red]{e}[/red]\n")
+        err_console.print(f"[red]{e}[/red]\n")
 
 
 def show_query(conn: sqlite3.Connection, sql: str):
@@ -381,7 +382,7 @@ def show_query(conn: sqlite3.Connection, sql: str):
         cursor = conn.execute(sql)
         rows = cursor.fetchall()
         if not rows:
-            console.print("[yellow]No results.[/yellow]\n")
+            err_console.print("[yellow]No results.[/yellow]\n")
             return
 
         columns = [desc[0] for desc in cursor.description]
@@ -396,7 +397,7 @@ def show_query(conn: sqlite3.Connection, sql: str):
         console.print(table)
         console.print(f"\n[dim]{len(rows)} row(s)[/dim]\n")
     except Exception as e:
-        console.print(f"[red]SQL error: {e}[/red]\n")
+        err_console.print(f"[red]SQL error: {e}[/red]\n")
 
 
 def show_tables(conn: sqlite3.Connection, headers: bool = False):
@@ -424,11 +425,11 @@ def cli(file):
     """
     # Parse the file once
     try:
-        console.print(f"[cyan]Loading {file}...[/cyan]")
+        err_console.print(f"[cyan]Loading {file}...[/cyan]")
         log, db, ctx = load_log(file)
         print_load_summary(log)
     except Exception as e:
-        console.print(f"[red]✗[/red] Error loading file: {e}", style="red")
+        err_console.print(f"[red]✗[/red] Error loading file: {e}", style="red")
         raise click.Abort()
 
     session = PromptSession(completer=build_completer(log))
@@ -462,7 +463,7 @@ def cli(file):
 
             elif command == "query":
                 if not args:
-                    console.print(
+                    err_console.print(
                         "[yellow]Usage: query <name> | query SELECT ...[/yellow]"
                     )
                 elif " " not in args.strip():
@@ -479,11 +480,11 @@ def cli(file):
                             ).fetchall()
                         ]
                         if available:
-                            console.print(
+                            err_console.print(
                                 f"[red]Unknown query '{args.strip()}'. Available: {', '.join(available)}[/red]"
                             )
                         else:
-                            console.print(
+                            err_console.print(
                                 "[red]No stored queries found in log file.[/red]"
                             )
                 else:
@@ -491,7 +492,7 @@ def cli(file):
 
             elif command == "add":
                 if args:
-                    console.print("[yellow]Usage: add[/yellow]")
+                    err_console.print("[yellow]Usage: add[/yellow]")
                     continue
                 written = run_add(
                     log, file, make_add_ask(add_session), date.today(), _echo
@@ -506,7 +507,7 @@ def cli(file):
                     print_load_summary(log)
                     session.completer = build_completer(log)
                 except Exception as e:
-                    console.print(f"[red]✗[/red] Error reloading file: {e}\n")
+                    err_console.print(f"[red]✗[/red] Error reloading file: {e}\n")
                 name = written.name or "session"
                 console.print(
                     f"Added {written.date.isoformat()} {name} to {file}.\n",
@@ -518,14 +519,14 @@ def cli(file):
 
             elif command == "reload":
                 try:
-                    console.print(f"[cyan]Reloading {file}...[/cyan]")
+                    err_console.print(f"[cyan]Reloading {file}...[/cyan]")
                     new_log, new_db, new_ctx = load_log(file)
                     db.close()
                     log, db, ctx = new_log, new_db, new_ctx
                     print_load_summary(log)
                     session.completer = build_completer(log)
                 except Exception as e:
-                    console.print(f"[red]✗[/red] Error reloading file: {e}\n")
+                    err_console.print(f"[red]✗[/red] Error reloading file: {e}\n")
 
             elif command == "lint":
                 if not log.diagnostics:
@@ -542,7 +543,7 @@ def cli(file):
                 run_plugin(ctx, command, args)
 
             else:
-                console.print(f"[red]Unknown command: {command}[/red]")
+                err_console.print(f"[red]Unknown command: {command}[/red]")
                 console.print("Type 'help' for available commands")
 
         except KeyboardInterrupt:
