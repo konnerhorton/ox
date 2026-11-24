@@ -1,12 +1,15 @@
 # Status
 
-**Next:** `repl-summary`; all its prerequisite units are merged.
+**Next:** `one-shot-cli` spec, then `repl-summary`.
 
 Last checkpoint: 2, after time-windows, 2026-11-21, `70fa26c`.
 
 ## In progress
 
-None.
+- **`one-shot-cli`** (branch): `ox [file] <command> [args...]` runs one command and exits; `OX_FILE` names the
+  default log. Intent committed; next step is the spec.
+- **`repl-summary`** (branch, waits for `one-shot-cli`): panels printed at startup; its STATUS block and
+  decision 18 are on that branch.
 
 ## Open
 
@@ -16,9 +19,6 @@ None.
   LSP and `lint` don't know it yet, and the parsed fields aren't in SQL.
 - **Template blocks** (`@template`): the grammar parses them, nothing processes them, and `format:` has no
   link to them (TODO #6).
-- **`repl-summary`** (branch; intent rewritten, spec predates the rewrite): a summary of `rich` panels when
-  the REPL starts. Its prerequisite units (decision 13: `plugin-config`, time windows, `movements`, `mix`, the
-  `srpe` load output, `progress`) are all merged. The author's log is migrated to tagged `@movement` definitions.
 
 ## Done
 
