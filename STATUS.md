@@ -1,21 +1,14 @@
 # Status
 
-**Next:** decide the direction for `repl-summary` (see "In progress").
+**Next:** `one-shot-cli`, then `repl-summary`.
 
 Last checkpoint: 2, after time-windows, 2026-11-21, `70fa26c`.
 
 ## In progress
 
-- **`repl-summary`** (branch, rebased onto `main` 2026-11-24; spec not yet rewritten). Blocked on a direction:
-  the author is considering a full-screen panel interface as the main way to use ox, plus a one-shot CLI
-  (`ox log.ox volume -m squat`, `ox log.ox add`) for quick edits and output. Options:
-  - (a) Keep this unit as panels printed at startup, returned as a new `PanelsResult` (titled plugin results the
-    CLI lays out; SPEC "Plugins" changes); add the one-shot CLI and the full-screen interface to TODO.
-  - (b) Recommended: build the one-shot CLI as its own unit first (fills the "REPL reads no piped stdin" gap;
-    ties to TODO #13's command group), then this unit as (a), then the full-screen interface as its own unit.
-  - (c) Rewrite this intent for a full-screen interface now: several times the code, harder to test, needs
-    narrow layouts, an `add` form and live reload, and prompt_toolkit full-screen vs Textual (a new dependency).
-- Settled for the spec rewrite, whichever direction: the BJJ skills panel (decision 12) is deferred to a TODO item;
+- **`repl-summary`** (branch, rebased onto `main` 2026-11-24; spec not yet rewritten). Direction chosen
+  (decision 18): waits for `one-shot-cli`, then panels printed at startup as a `PanelsResult`.
+- Settled for the spec rewrite: the BJJ skills panel (decision 12) is deferred to a TODO item;
   the default panels are `srpe -o load`, `progress -n 3`, `movements -n 8`, `mix`, `weighin -o stats`, with any that
   have no data left out; a failing panel shows a red one-line error (`error: RuntimeError: boom`). Open questions
   3–4 were settled by `plugin-config`. Lint doesn't check config contents (TODO #17), so a bad panel must report
@@ -30,9 +23,6 @@ Last checkpoint: 2, after time-windows, 2026-11-21, `70fa26c`.
   LSP and `lint` don't know it yet, and the parsed fields aren't in SQL.
 - **Template blocks** (`@template`): the grammar parses them, nothing processes them, and `format:` has no
   link to them (TODO #6).
-- **`repl-summary`** (branch; intent rewritten, spec predates the rewrite): a summary of `rich` panels when
-  the REPL starts. Its prerequisite units (decision 13: `plugin-config`, time windows, `movements`, `mix`, the
-  `srpe` load output, `progress`) are all merged. The author's log is migrated to tagged `@movement` definitions.
 
 ## Done
 

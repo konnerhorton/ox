@@ -133,6 +133,14 @@ keeps family tags only where names can't group.
     `bjj-skill` entries are notes only, so `mix` and the BJJ skills panel (decision 12) must not read only that view.
     Settle the fix (a left join, or a separate count) in the `mix` unit.
 
+### Decisions (direction, 2026-11-24)
+18. **Panels printed at startup, after a one-shot CLI.** Of three directions (panels printed at startup; a one-shot
+    CLI first, then the panels; a full-screen interface now), the author chose the second. `one-shot-cli` merges first
+    and gives the REPL and `ox <file> <command>` one command dispatch; this unit then prints panels at startup,
+    returned as a new `PanelsResult` (titled plugin results the CLI lays out; SPEC "Plugins" changes). A full-screen
+    interface comes later as its own unit. Chosen over a full-screen interface now: several times the code, harder to
+    test, and it needs narrow layouts, an `add` form, live reload and a choice of prompt_toolkit full-screen vs Textual.
+
 ### Open questions (🟡 Proposed)
 1. 🟡 **Default panels** (no directive, or no `panels` key). To settle by iterating on real output, starting from the
    panels of decisions 8–12, with default panels that have no data left out.
