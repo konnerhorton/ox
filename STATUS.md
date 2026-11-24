@@ -1,13 +1,13 @@
 # Status
 
-**Next:** `one-shot-cli` spec, then `repl-summary`.
+**Next:** `one-shot-cli` plan, then `repl-summary`.
 
 Last checkpoint: 2, after time-windows, 2026-11-21, `70fa26c`.
 
 ## In progress
 
-- **`one-shot-cli`** (branch): `ox [file] <command> [args...]` runs one command and exits; `OX_FILE` names the
-  default log. Intent committed; next step is the spec.
+- **`one-shot-cli`** (branch): `ox <file> <command> [args...]` runs one command and exits.
+  Spec committed; next step is the plan.
 - **`repl-summary`** (branch, waits for `one-shot-cli`): panels printed at startup; its STATUS block and
   decision 18 are on that branch.
 
