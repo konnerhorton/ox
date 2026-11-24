@@ -11,12 +11,14 @@ configured from the log with an `@plugin` directive that takes a config string, 
 @plugin "summary" "{
   'enabled': True,
   'panels': [
-    'sessions -n 5',
-    'movements -m squat,bench-press,deadlift --sort last',
-    'srpe -o acwr -n 1',
+    'srpe -o load',
+    'progress -n 3',
+    'movements -m squat,bench-press,deadlift',
   ],
 }"
 ```
+
+(The 2026-11-17 example named `sessions` and `srpe -o acwr`, which were never built; decision 13 replaced them.)
 
 ### Why
 - Today, opening the log shows only a load count. Seeing where training stands (recent sessions, when a key lift was
@@ -38,12 +40,14 @@ configured from the log with an `@plugin` directive that takes a config string, 
 - **No new dependencies.** `ast.literal_eval` reads the config; `rich` lays out the panels.
 - **Records, never prescribes** (SPEC non-goal "Not a workout planner or coach"). A panel may say "deadlift last
   trained 12 days ago", never "train deadlift today".
-- **One panel can't break startup.** A panel that fails or has no data shows as an empty panel, and the REPL starts.
+- **One panel can't break startup.** A panel that fails shows a one-line error in its place, and the REPL starts
+  (decision 21).
 - Fast enough to go unnoticed: the panels query the in-memory DB that is already built.
 
 ### Panels
 The panels and the plugins behind them are decisions 8–12 (intent review, 2026-11-18). Each panel is a plugin worth
-running by hand at the prompt, not one that exists only for the summary.
+running by hand at the prompt, not one that exists only for the summary. All of them are built except the BJJ skills
+panel (decision 19); the defaults are decision 20.
 
 ### Out of scope
 - A full-screen dashboard, persistent panes, live reload on file change.
@@ -58,9 +62,10 @@ running by hand at the prompt, not one that exists only for the summary.
 - "Core Principles": none changed; config in the log follows "Plain text is the source of truth".
 - "Non-Goals": "No proprietary format extensions". The config string is a Python literal inside an ordinary quoted
   string, readable with no tooling; the spec confirms it stays within this.
-- New cross-cutting decision for `SPEC.md`: plugins are configured from the log with `@plugin "<name>" "<config>"`,
-  and the config string is the plugin's own to parse. Later plugins configure the same way.
-- `STATUS.md` "Done": the CLI bullet gains the summary; builtins gain `summary`, `movements`, `sessions`.
+- "Plugins": configuring plugins from the log is already there (`plugin-config`). This unit adds a fourth result
+  type, `PanelsResult` (decision 18).
+- "CLI": the REPL prints the summary at startup.
+- `STATUS.md` "Done": the CLI bullet gains the startup summary; builtins gain `summary`.
 
 ### Decisions (intent review, 2026-11-17)
 1. **Config lives in the log, through `@plugin`.** `@plugin "<x>" ["<config>"]`: a first argument ending in `.py`
@@ -77,7 +82,7 @@ running by hand at the prompt, not one that exists only for the summary.
    (`movements -m squat,deadlift`), so a panel is exactly a command you could type.
 5. **Errors show as empty panels.** A panel that names an unknown plugin, has bad args or returns no rows shows as
    empty. Lint and the LSP report the unknown name, bad args and an unparsable config while you edit, so the summary
-   doesn't need to.
+   doesn't need to. Superseded by decisions 20 and 21: lint doesn't check config contents (TODO #17).
 6. **`reload` does not reprint the summary.** `add` reloads after every append, and the panels would follow each
    session logged. `reload` picks up config changes by re-parsing the log; type `summary` to see them.
 7. **No e1RM panel in this unit.** `e1rm` takes one movement and lists every `^rm` day; a "latest e1RM per tracked
@@ -109,7 +114,7 @@ noisy.
     measure, the mapping from names to categories, and the windows are left to that plugin's own intent and spec.
     How a category is found is superseded by decision 16.
 12. **Recent BJJ skills panel.** The latest `skill:` entries with their notes. For skill development these say more
-    than a load number.
+    than a load number. Deferred by decision 19.
 13. **The panels' plugins come first, in their own units, and this unit only arranges them.** Order: config through
     `@plugin` (decisions 1–2, split out of this unit because `mix` needs a config as well); shared time windows
     (`--since 8w`); `movements`; `mix`; the `srpe` load output; `progress`; then this unit. This replaces the
@@ -141,126 +146,119 @@ keeps family tags only where names can't group.
     interface comes later as its own unit. Chosen over a full-screen interface now: several times the code, harder to
     test, and it needs narrow layouts, an `add` form, live reload and a choice of prompt_toolkit full-screen vs Textual.
 
-### Open questions (🟡 Proposed)
-1. 🟡 **Default panels** (no directive, or no `panels` key). To settle by iterating on real output, starting from the
-   panels of decisions 8–12, with default panels that have no data left out.
-2. 🟡 **A plugin that raises at runtime.** Lint can't see it. Proposed: a dim `error: <ExceptionType>` in the panel,
-   not a plain empty panel, so a bug in a user plugin isn't silent.
-3. 🟡 **The same name configured twice.** Proposed: the first directive wins, lint flags the rest.
-4. 🟡 **Multi-line config strings in the grammar.** `quoted_string` is single-line; the config gets its own token
-   that allows newlines. An unclosed quote then swallows the rest of the file as one parse error at the directive.
-   VSCode's TextMate grammar and micro's `syntax/ox.yaml` each need a multi-line region for it.
+### Decisions (spec, 2026-11-24)
+These settle the 2026-11-17 open questions, now that the panels' plugins are built.
+
+19. **The BJJ skills panel (decision 12) is deferred** to TODO #26. No plugin lists `skill:` entries yet, and this
+    unit only arranges plugins that exist (decision 13).
+20. **Default panels:** `srpe -o load`, `progress -n 3`, `movements -n 8`, `mix`, `weighin -o stats`, in that order.
+    A default panel with no data is left out, so a log with no sRPE, weigh-ins or `mix` config doesn't open on
+    empty boxes it never asked for. A panel the user configured always shows. Settles open question 1.
+21. **A failing panel shows a red one-line error in its place** (`error: RuntimeError: boom`), not an empty panel.
+    Lint can't see runtime errors and doesn't check config contents (TODO #17), so the panel has to report itself.
+    Amends decision 5; settles open question 2.
+22. **Open questions 3 and 4 were settled by `plugin-config`:** the first config for a name wins and lint flags the
+    rest; the config token may span lines (SPEC "Plugins").
 
 ## Spec
 
-> **Stale.** Written for the earlier `ox.toml` intent. It is replaced by intent decisions 1–2 (config through
-> `@plugin`) and 8–13 (panels, prerequisite units), and gets rewritten once those units are done.
-
 ### Changes
-- **`src/ox/config.py` (new):** finds and reads `ox.toml`, returns a typed config plus a list of
-  warnings. Holds only the `summary` table for now; later units (#10) add their own tables.
-- **`src/ox/summary.py` (new):** turns the summary config into one `rich` renderable: each panel
-  runs its plugin and becomes a `rich.panel.Panel`, laid out with `rich.columns.Columns`.
-- **`src/ox/builtins/movements.py`, `src/ox/builtins/sessions.py` (new):** the two new builtins.
-- **`src/ox/builtins/srpe.py`:** gains `-n/--last`, keeping the N most recent rows of any table output.
-- **`src/ox/cli.py`:** `render_result` splits into `result_renderable(result)` (returns a
-  renderable) and printing, so the REPL and panels render results the same way. Startup prints the
-  summary after the load messages; new `summary` REPL command; `reload` re-reads `ox.toml`.
-- **`SPEC.md`:** "What works today" gains the summary, the two builtins and `ox.toml`; a new
-  "Configuration" section records the config decisions (D1–D4) as cross-cutting.
-- **`docs/cli-reference.md`, `docs/plugins.md`:** document `ox.toml`, `summary`, `movements`, `sessions`, `srpe -n`.
+- **`src/ox/plugins.py`:** new result types `Panel` and `PanelsResult`.
+- **`src/ox/builtins/summary.py` (new):** the `summary` builtin. Reads its config, runs each panel's plugin, and
+  returns a `PanelsResult`. Also `startup_enabled(log) -> bool`, which the CLI asks before printing at startup.
+  Registered in `_load_builtins`.
+- **`src/ox/cli.py`:** `render_result` splits into `result_renderable(result)`, which returns a `rich` renderable,
+  and printing, so the REPL and the panels render a result the same way. `render_result` lays out a `PanelsResult`.
+  The REPL prints the summary after the load lines and before the `Type 'help'` line; `help` lists `summary`.
+- **`SPEC.md`:** "Plugins" names `PanelsResult` as a fourth result type; "CLI" says the REPL opens on the summary.
+- **`docs/plugins.md`:** `summary`, its config and defaults; `PanelsResult` for plugin authors.
+  **`docs/cli-reference.md`:** the startup summary and the `summary` command.
+- **`docs/work/TODO.md`:** #26, the BJJ skills panel (decision 19).
 
 ### Decisions
-1. 🟡 **Config is `ox.toml` beside the root `.ox` file, and only there.** The file passed to `ox`
-   decides; files pulled in by `@include` don't have their own. No user-level config yet: the only
-   per-user preference so far is "summary off", and one line in each log's `ox.toml` covers it. A
-   user-level file can be added later as a lower-priority layer without changing this one.
-2. 🟡 **Shape.** Every key is optional.
-   ```toml
-   [summary]
-   enabled = true            # false: no summary at startup; `summary` still works
+1. **`PanelsResult` is titled plugin results** (SPEC "Plugins").
+   ```python
+   @dataclass(frozen=True, slots=True)
+   class Panel:
+       title: str
+       result: TableResult | TextResult | PlotResult | None = None
+       error: str | None = None   # one line, shown instead of a result
 
-   [[summary.panels]]
-   plugin = "movements"
-   args = "-m squat,bench-press,deadlift --sort last"
-   title = "Main lifts"      # optional; default is the command, e.g. "movements -m squat,..."
+   @dataclass(frozen=True, slots=True)
+   class PanelsResult:
+       panels: tuple[Panel, ...]
+       warnings: tuple[str, ...] = ()   # printed above the panels, as for a table
    ```
-   No top-level `tracked_movements`: tracked movements are written into a panel's `args`. A
-   panel is then exactly a command you could type at the prompt, `PluginContext` stays
-   `(db, log)`, and user plugins get no second way to read config. A shared list only pays off
-   once several panels need the same movements, and with the e1rm panel deferred (D8) none do.
-3. 🟡 **Defaults.** With no `ox.toml`, or no `panels` key, the summary shows:
-   `sessions -n 5`, `movements --sort sessions -n 8`, `srpe -o acwr -n 1`, `weighin -o stats`.
-   "Tracked movements default to the most-trained" falls out of the second panel. `panels = []`
-   means no panels, the same as `enabled = false`.
-4. 🟡 **Errors never stop startup, and each is reported once.**
-   - Unreadable or invalid TOML: one warning line naming the file and the `tomllib` message; the
-     summary is skipped (not defaulted, since the file may have meant to turn it off).
-   - Unknown keys, or a key of the wrong type: one warning each; that key is ignored.
-   - A panel naming an unknown plugin, with bad args, or whose plugin raises any exception: that
-     panel shows a one-line message in red (`unknown plugin: foo`, the `ValueError` text, or
-     `error: <ExceptionType>: <message>`). The other panels render.
-5. 🟡 **Empty panels.** A `TableResult` with no rows shows `no data` dim in its panel. Exception:
-   panels from the default set (D3) that have no data are left out, so a log with no weigh-ins or
-   sRPE doesn't open with two empty boxes it never asked for. A panel the user configured always shows.
-6. **Layout.** Panels go left to right in config order and wrap to the next row when the terminal
-   is too narrow (`Columns` does this). Each panel is as wide as its content; tables drop the row
-   count footer the REPL prints. Plot panels are allowed but none is in the defaults (a 60-column
-   plot only fits alone).
-7. 🟡 **`summary` command** reprints the summary from the current DB and config. `reload` re-reads
-   `ox.toml` but does not reprint; type `summary` after it. Tab completion includes `summary`.
-8. 🟡 **e1rm is not a panel in this unit.** `e1rm` takes one movement and lists every `^rm` day,
-   so a "latest e1RM per tracked lift" panel needs a multi-movement latest mode. That is its own
-   change to an existing plugin; it gets a TODO item, not scope here.
-9. **`movements` builtin.** One row per movement name over completed sessions:
-   `movement, sessions, sets, reps, last, days_ago`. `sessions` counts distinct sessions,
-   `reps` sums set reps, `last` is the most recent date, `days_ago` is days from `--as-of` to `last`.
-   - `-m/--movement`: comma-separated names; only those rows, in the order given. A named
-     movement never trained still gets a row (`0, 0, 0`, blank `last`/`days_ago`), so tracking a
-     lift shows its absence.
-   - `-s/--sort`: `last` (most recent first, default), `sessions`, `reps` (both descending),
-     `name`. Ties break by name. Ignored when `-m` is given. Any other value is a `ValueError`.
-   - `-n/--limit`: keep the first N rows after sorting. Must be ≥ 1.
-   - `--as-of`: ISO date, default today. Exists so `days_ago` is testable and so you can look back.
-10. **`sessions` builtin.** One row per completed session, most recent first:
-    `date, name, movements, sets, srpe_AU`. `name` is blank for ad hoc sessions; `srpe_AU` is
-    rating × minutes as in `srpe` (blank without sRPE). `-n/--limit` keeps the N most recent.
-    Same-date sessions keep log order. Planned sessions are excluded.
-11. **`srpe -n/--last`:** applies to the `table`, `acwr`, `monotony` and `strain` outputs, keeping
-    the last N rows (all are chronological). Ignored for `plot`. Must be ≥ 1. Default: all rows.
-12. **Records, never prescribes.** The new columns are counts and dates. The ACWR panel shows
-    `srpe`'s existing zone labels unchanged; this unit adds no new wording that tells you what to do.
+   A panel holds a result or an error, never both. Any plugin may return one; the CLI lays it out. A panel can't
+   hold a `PanelsResult`: one level is all the layout handles.
+2. **`summary`'s config** is a dict; every key is optional.
+   - `enabled` (bool, default `True`): `False` prints nothing at startup; the `summary` command still prints.
+   - `panels` (list of strings, default decision 20's list): each string a command as typed at the prompt.
+     `[]` means no panels: nothing at startup, and the `summary` command prints `No panels.` on stderr.
+   - No config, or no `panels` key, gives the defaults.
+3. **A bad config warns and falls back; it never stops startup.** Each problem is one warning, beginning
+   `summary config:`, in the result's `warnings`.
+   - Not a dict: warning, and the whole config is ignored (defaults, enabled).
+   - An unknown key: warning naming it; ignored.
+   - `enabled` not a bool: warning; treated as `True`.
+   - `panels` not a list: warning; defaults. An item that isn't a non-empty string: warning naming its position;
+     that item is skipped.
+   - A config that doesn't parse already warns at load (`plugin-config`), and `summary` then sees no config, so the
+     defaults show. Accepted (spec review, 2026-11-24), even though such a config may have meant `enabled: False`; the load
+     warning says what happened.
+4. **Running a panel.** The first word is the plugin name, the rest its argument string, split as the REPL splits a
+   line. The title is the command as written. Each failure is one line in the panel's `error`, and the other panels
+   still run:
+   - not a plugin (including REPL commands such as `query`): `unknown plugin: <name>`;
+   - `summary` itself: `summary can't be a panel`;
+   - bad args (`parse_plugin_args` raises), or a missing required arg: its message, e.g. `Unknown flag: --nope`;
+   - the plugin raises `ValueError`: its message; any other exception: `error: <Type>: <message>`, as `run_plugin`
+     prints it;
+   - the plugin returns a `PanelsResult`: `<name> returns panels; it can't be a panel`.
+5. **Empty panels.** A panel has no data when its result is a `TableResult` with no rows, a `TextResult` with blank
+   text, or a `PlotResult` with no lines. A default panel with no data is left out, warnings and all (decision 20).
+   A configured panel with no data shows `no data`, dim. An error is never "no data": a failing default panel shows.
+6. **A table's warnings in a panel** are one dim yellow line under the table, `1 warning: run '<command>' to see it`
+   (or `N warnings: ...`). Accepted in spec review: `mix` warns per unmatched movement, and printing every line would make the
+   panel taller than its table.
+7. **Layout.** Each panel is a `rich.panel.Panel` with its title on the border, as wide as its content. Panels go
+   left to right in config order, laid out by `rich.columns.Columns`, which wraps to a new row when the terminal is
+   too narrow. Tables drop the `N row(s)` footer the REPL prints under them. Plots are allowed; none is a default.
+8. **Startup.** After the load lines, the REPL runs `summary` (unless `startup_enabled` is false) and prints it on
+   stdout, as any result. A `summary` replaced by a user plugin of the same name runs instead; `startup_enabled`
+   still reads the config for `summary`. `reload`, and the reload after `add`, don't reprint it (decision 6).
+9. **The `summary` command** is an ordinary plugin call: `summary` at the prompt, `ox <file> summary` from the shell
+   (exit 0 even when a panel shows an error: the command ran). It takes no arguments. It is listed by `plugins` and
+   completed like any plugin.
+10. **Dates for tests.** `summary` takes `today=` as the date-relative builtins do (not a flag) and passes it to each
+    panel's plugin whose function has a `today` parameter. The others (`weighin`, most user plugins) run without it.
+11. **Records, never prescribes.** The summary adds titles, `no data` and error lines, and no wording of its own
+    about what to train.
 
 ### Acceptance criteria
-1. **Startup summary:** `ox examples/advanced.ox` with no `ox.toml` prints the load lines, then the
-   default panels with titles `sessions -n 5`, `movements --sort sessions -n 8`, `srpe -o acwr -n 1`,
-   then the `Type 'help'` line.
-2. **Default panels without data:** a log with no weigh-ins and no sRPE shows only the `sessions`
-   and `movements` panels, and no warning.
-3. **Configured panels:** an `ox.toml` with two panels renders exactly those two, in order, with
-   their `title`s (or the command as title when `title` is absent).
-4. **Disabled:** `enabled = false` prints no panels at startup; `summary` then prints them.
-5. **Bad TOML:** a syntax error in `ox.toml` prints one warning naming the file, no panels, and
-   the prompt still appears; `query` works.
-6. **Unknown key / wrong type:** `[summary] enabeld = false` prints one warning naming `enabeld`
-   and the defaults render; `enabled = "no"` warns and is ignored.
-7. **Failing panel:** panels for an unknown plugin, for `movements --sort bogus`, and for a user
-   plugin that raises `RuntimeError("boom")` each show their message in place; a valid panel
-   alongside them renders normally.
-8. **Empty configured panel:** a configured `weighin -o stats` panel on a log with no weigh-ins
-   shows `no data`.
-9. **Narrow terminal:** rendered at width 40, the default panels stack one per row instead of
-   overflowing side by side.
-10. **`movements` golden values:** on a fixture with squat on 2025-01-01 (3x5) and 2025-01-08
-    (5x5, 1x3), and bench-press on 2025-01-03 (5x5): `movements --as-of 2025-01-10` returns
-    `squat, 2, 9, 43, 2025-01-08, 2` then `bench-press, 1, 5, 25, 2025-01-03, 7`.
-    `--sort reps -n 1` returns only squat; `-m deadlift,bench-press` returns deadlift
-    (`0, 0, 0`, blank, blank) then bench-press. A planned session's movements are not counted.
-11. **`sessions` golden values:** on a fixture with three completed sessions and one planned,
-    `sessions -n 2` returns the two most recent completed ones, newest first; a session with
-    `srpe: 7 PT45M` shows `srpe_AU` 315.0.
-12. **`srpe -n`:** on `examples/advanced.ox`, `srpe -o acwr -n 1` equals the last row of
-    `srpe -o acwr`; `srpe -n 0` is a `ValueError`.
-13. **`reload` re-reads config:** editing `ox.toml` then `reload` then `summary` shows the new panels.
-14. **No regressions:** existing REPL commands and plugin output are unchanged; full test suite and
-    ruff pass.
+1. **Startup:** `ox examples/advanced.ox` at the prompt prints the load lines, then panels titled `srpe -o load`,
+   `progress -n 3`, `movements -n 8`, `weighin -o stats` (no `mix`: the log configures no categories), then the
+   `Type 'help'` line. The panels are on stdout and no warning is printed.
+2. **Defaults without data:** a log with sessions but no sRPE, weigh-ins or `mix` config shows only the
+   `progress -n 3` and `movements -n 8` panels, and no warning.
+3. **Configured panels:** `{'panels': ['movements -n 2', 'progress -n 1']}` renders exactly those two, in that
+   order, titled by their commands.
+4. **Disabled:** `{'enabled': False}` prints no panels at startup; `summary` at the prompt then prints the defaults,
+   and `ox <file> summary` prints them on stdout with exit 0.
+5. **No panels:** `{'panels': []}` prints nothing at startup; `summary` prints `No panels.` on stderr.
+6. **Bad config:** `{'enabeld': False}` gives one warning naming `enabeld`, and the defaults render;
+   `{'enabled': 'no'}` warns and the summary prints; `"['srpe']"` (not a dict) warns and the defaults render;
+   `{'panels': ['mix', 3]}` warns about item 2 and renders the `mix` panel.
+7. **Failing panels:** panels `bogus`, `query SELECT 1`, `summary`, `movements --nope`, `movements --sort bogus`
+   and a user plugin that raises `RuntimeError("boom")` show, in order, `unknown plugin: bogus`,
+   `unknown plugin: query`, `summary can't be a panel`, `Unknown flag: --nope`, `movements`' `ValueError` message and
+   `error: RuntimeError: boom`. A `progress -n 1` panel among them renders its table, and the prompt appears.
+8. **Empty configured panel:** a configured `weighin -o stats` panel on a log with no weigh-ins shows `no data`.
+9. **Table warnings:** a configured `mix` panel whose config leaves two movements unmatched shows its table and
+   `2 warnings: run 'mix' to see them`.
+10. **Layout:** rendered at width 200, the panels of criterion 3 sit side by side; at width 40 they stack, one per
+    row. No panel shows a `row(s)` footer.
+11. **`today`:** `summary(ctx, today=date(2025, 3, 1))` on `advanced.ox` gives, for each default panel, the result
+    its plugin gives when run with the same `today` (and `weighin -o stats` as it gives without one).
+12. **No reprint:** `reload` and a successful `add` print the load lines and no panels.
+13. **No regressions:** existing commands and plugin output are unchanged; the full test suite and ruff pass.
