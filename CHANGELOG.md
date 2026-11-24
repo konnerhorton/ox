@@ -1,5 +1,15 @@
 # Unreleased
 
+- **Run one command from the shell: `ox <file> <command> [args...]`.** Any command from the `ox>` prompt except
+  `reload`, `help` and `exit` runs once, prints its output and exits: `ox lift.ox volume -m squat --since 8w`,
+  `ox lift.ox query "SELECT ..."`, `ox lift.ox add`. The result goes to stdout and errors, warnings and
+  `No results.` go to stderr, with no load banner. The exit code is 0 when the command ran, 1 when it failed (an
+  SQL error, a plugin error, `lint` finding an error) and 2 when the command line was wrong. `ox lift.ox` alone
+  still opens the REPL.
+- **Fixed: a plugin error no longer ends the REPL.** It prints `error: <the error>` and the prompt comes back.
+- **`<plugin> --help`** prints a plugin's usage line.
+- **Changed: errors and warnings print on stderr,** in the REPL too, where they look the same.
+
 - **See what changed since last time: `progress`.** Your 5 most recent named sessions, each against the previous
   completed session with the same name: the movements whose sets changed, before and after in the log's notation
   (`pullup  60lb 3x5 → BW 3x10`), the movements added or dropped, and a changed sRPE. A session with nothing

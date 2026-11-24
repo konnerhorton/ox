@@ -1,12 +1,13 @@
 # Status
 
-**Next:** `repl-summary`; all its prerequisite units are merged.
+**Next:** `repl-summary`.
 
 Last checkpoint: 2, after time-windows, 2026-11-21, `70fa26c`.
 
 ## In progress
 
-None.
+- **`repl-summary`** (branch): panels printed at startup; its STATUS block and
+  decision 18 are on that branch.
 
 ## Open
 
@@ -16,9 +17,6 @@ None.
   LSP and `lint` don't know it yet, and the parsed fields aren't in SQL.
 - **Template blocks** (`@template`): the grammar parses them, nothing processes them, and `format:` has no
   link to them (TODO #6).
-- **`repl-summary`** (branch; intent rewritten, spec predates the rewrite): a summary of `rich` panels when
-  the REPL starts. Its prerequisite units (decision 13: `plugin-config`, time windows, `movements`, `mix`, the
-  `srpe` load output, `progress`) are all merged. The author's log is migrated to tagged `@movement` definitions.
 
 ## Done
 
@@ -36,7 +34,8 @@ None.
 - **Time windows:** `-s/--since` and `--until` on `volume`, `e1rm`, `srpe`, `weighin`, parsed by `time_window`
   in `ox.sql_utils` for user plugins too.
 - **CLI:** REPL with `add`, `plugins`, `query`, `tables`, `lint`, `reload`, plugins by name, and
-  context-aware tab completion (movement and session names).
+  context-aware tab completion (movement and session names); the same commands one-shot from the shell,
+  `ox <file> <command> [args...]`, with results on stdout and exit codes (SPEC "CLI").
 - **Editors:** LSP (diagnostics, completion, folding); VSCode extension on the Marketplace
   (`konnerhorton.ox-training-log`); micro plugin, installed by hand.
 - **Distribution:** on PyPI as `ox-train` (v0.6.1); a `v*` tag releases through

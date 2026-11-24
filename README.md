@@ -22,11 +22,16 @@ pullup: BW 5x8
 2025-01-15 W 185lb T06:30 "home"
 ```
 
-Run the CLI:
+Open the REPL, or run one command and exit:
 
 ```bash
 ox training.ox
+ox training.ox volume -m bench-press
+ox training.ox lint    # exit code 1 on an error: fits an editor's on-save hook
 ```
+
+A command prints its result on stdout and everything else on stderr, and exits 0 when it ran, 1 when it failed and
+2 when the command line was wrong.
 
 ## Documentation
 

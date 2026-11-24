@@ -374,4 +374,4 @@ class TestTimeWindow:
             7,
         )
         run_plugin(_ctx(weigh_in_multi_scale_db), "weighin", "--since 8x")
-        assert "--since: '8x' isn't a window." in capsys.readouterr().out
+        assert "--since: '8x' isn't a window." in capsys.readouterr().err

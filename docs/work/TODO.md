@@ -82,3 +82,14 @@ living doc and delete it here.
   (70 columns) `rich` wraps it mid-value and cuts a long session name short (`lower-barbell-ad-…`). Options left
   open: separate `before` and `after` columns, the date inside the session cell, and a column with the previous
   session's date. Trigger: use testing of `progress`, or `repl-summary` laying out its recent-sessions panel.
+
+- [ ] **#23 A default log, so `ox` works without naming the file.** Options: an `OX_FILE` environment variable
+  (as hledger's `LEDGER_FILE`), or a user-level config file (`~/.config/ox/`). It needs a rule for telling the
+  file from a command; one proposed: the first argument is the file if it ends in `.ox`, else `$OX_FILE`. Until
+  then the first argument is always the file (SPEC "CLI"). Trigger: the author decides which they want.
+
+- [ ] **#24 `add` from flags or stdin.** The one-shot `add` prompts on the terminal and fails without one.
+  Trigger: a script needs to write a session.
+
+- [ ] **#25 Machine-readable output** (CSV, `--json`) from a one-shot command, instead of `rich` tables.
+  Trigger: a script needs to parse a result.

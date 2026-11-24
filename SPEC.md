@@ -51,6 +51,16 @@ What's built, what's open and what's next: [`STATUS.md`](STATUS.md).
   date; both ends inclusive. The window limits what's shown, not what's computed: rolling values still use earlier
   data, and bins at the edges may be partial.
 
+## CLI
+
+- **`ox FILE [COMMAND [ARGS]...]`.** With no command, `ox` opens the REPL. With one, it runs that command against
+  the log, as typed at the `ox>` prompt, and exits. The REPL and the one-shot form share one dispatch, so a command
+  behaves the same in both; `help`, `reload`, `exit` and `quit` exist only in the REPL.
+- **The log is always the first argument.** There is no default log and no user-level config file.
+- **Results go to stdout; everything else to stderr:** errors, warnings, `No results.`, load messages.
+- **Exit codes:** 0 the command ran, 1 it ran and failed (including `lint` finding an error), 2 the command line was
+  wrong (no or missing log, unknown command, bad args).
+
 ## Non-Goals
 
 - **Not a workout planner or coach.** Ox records and analyzes. It doesn't prescribe.

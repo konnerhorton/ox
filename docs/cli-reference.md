@@ -7,10 +7,22 @@ icon: material/console
 ## Usage
 
 ```bash
-ox training.ox
+ox training.ox                         # open the REPL
+ox training.ox volume -m squat -s 8w   # run one command and exit
 ```
 
-Opens an interactive REPL. Parse errors are summarized on load — run `lint` for details.
+With only a file, `ox` opens an interactive REPL. Parse errors are summarized on load — run `lint` for details.
+
+With a command after the file, `ox` runs it as if typed at the `ox>` prompt, prints its output and exits. Every
+command below works this way except `reload`, `help` and `exit`. The shell does the quoting:
+`ox training.ox query "SELECT * FROM training"` and `ox training.ox progress --session "upper day"` work as typed.
+`add` still prompts, so it needs a terminal.
+
+- **Output:** the result (a table, text, a plot, a list) goes to stdout; errors, warnings, `No results.` and
+  load messages go to stderr. Colors are dropped when stdout isn't a terminal.
+- **Exit codes:** `0` the command ran (including `No results.`, and `lint` finding only warnings); `1` it ran and
+  failed (the log didn't load, an SQL error, a plugin error, `lint` found an error, `add` was cancelled); `2` the
+  command line was wrong (missing file, unknown command or stored query, bad plugin args).
 
 ## Commands
 
@@ -33,7 +45,8 @@ ox> wendler531 -m squat:315,bench:225
 ox> movements --by group
 ```
 
-Typing a plugin's name with no args prints its usage. See [Plugins](plugins.md) for details.
+Typing a plugin's name with no args, when it has a required flag, prints its usage; `<plugin> --help` always does.
+If a plugin fails, `ox` prints `error: <the error>` and the REPL carries on. See [Plugins](plugins.md) for details.
 
 ### `query SQL`
 

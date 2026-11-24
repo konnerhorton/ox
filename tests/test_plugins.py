@@ -325,7 +325,7 @@ class TestPluginConfig:
         monkeypatch.chdir(tmp_path)
         log, _, _ = _load(tmp_path, '@plugin "nope" "{}"\n')
         print_load_summary(log)
-        out = capsys.readouterr().out
+        out = capsys.readouterr().err
         lines = out.splitlines()
         assert lines.index("log.ox:1: config for unknown plugin 'nope'") > 0
         assert "Loaded 0 completed" in lines[0]
