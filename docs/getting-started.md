@@ -29,6 +29,18 @@ ox training.ox
 ox> query SELECT * FROM training LIMIT 10
 ```
 
+Any command at the `ox>` prompt also runs straight from the shell, prints its result and exits:
+
+```bash
+ox training.ox volume -m squat
+ox training.ox query "SELECT * FROM training LIMIT 10"
+ox training.ox lint
+```
+
+The result goes to stdout and messages to stderr, so `ox training.ox volume -m squat > squat.txt` saves only the
+table. The exit code is 0 when the command ran, 1 when it failed (an SQL error, or `lint` finding an error, so
+`lint` fits an editor's on-save hook) and 2 when the command line was wrong.
+
 ## Syntax
 
 ### Single-line entries

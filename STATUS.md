@@ -1,14 +1,12 @@
 # Status
 
-**Next:** `one-shot-cli` build, then `repl-summary`.
+**Next:** `repl-summary`.
 
 Last checkpoint: 2, after time-windows, 2026-11-21, `70fa26c`.
 
 ## In progress
 
-- **`one-shot-cli`** (branch): `ox <file> <command> [args...]` runs one command and exits.
-  Plan committed; next step is build step 1 (Opus), from `docs/work/one-shot-cli.md` "Plan".
-- **`repl-summary`** (branch, waits for `one-shot-cli`): panels printed at startup; its STATUS block and
+- **`repl-summary`** (branch): panels printed at startup; its STATUS block and
   decision 18 are on that branch.
 
 ## Open
@@ -36,7 +34,8 @@ Last checkpoint: 2, after time-windows, 2026-11-21, `70fa26c`.
 - **Time windows:** `-s/--since` and `--until` on `volume`, `e1rm`, `srpe`, `weighin`, parsed by `time_window`
   in `ox.sql_utils` for user plugins too.
 - **CLI:** REPL with `add`, `plugins`, `query`, `tables`, `lint`, `reload`, plugins by name, and
-  context-aware tab completion (movement and session names).
+  context-aware tab completion (movement and session names); the same commands one-shot from the shell,
+  `ox <file> <command> [args...]`, with results on stdout and exit codes (SPEC "CLI").
 - **Editors:** LSP (diagnostics, completion, folding); VSCode extension on the Marketplace
   (`konnerhorton.ox-training-log`); micro plugin, installed by hand.
 - **Distribution:** on PyPI as `ox-train` (v0.6.1); a `v*` tag releases through
