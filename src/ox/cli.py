@@ -1,7 +1,8 @@
 """Command-line interface for ox."""
 
+import shlex
 import sqlite3
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date
 from importlib.metadata import version as _pkg_version
 
@@ -47,6 +48,11 @@ console = Console()
 err_console = Console(stderr=True)
 
 DEFAULT_TABLE_BOX = box.SIMPLE
+
+OK, FAILED, USAGE = 0, 1, 2
+"""Exit codes: the command ran; it ran and failed; the command line was wrong."""
+
+REPL_ONLY = ("help", "reload", "exit", "quit")
 
 REPL_COMMANDS = [
     "add",
@@ -354,36 +360,55 @@ def render_result(result):
         console.print()
 
 
-def run_plugin(ctx: PluginContext, plugin_name: str, arg_string: str):
-    """Look up and execute a plugin by name."""
-    if plugin_name not in PLUGINS:
-        err_console.print(f"[red]Unknown plugin: {plugin_name}[/red]")
-        show_plugin_list()
-        return
+def run_plugin(ctx: PluginContext, plugin_name: str, arg_string: str) -> int:
+    """Run a plugin with its argument string; return its exit code.
 
+    Bad arguments are a usage error. A `ValueError` from the plugin itself (a
+    value it rejected after parsing) or any other exception fails the command.
+    """
     entry = PLUGINS[plugin_name]
-
-    if not arg_string.strip() and any(p.get("required") for p in entry["params"]):
-        usage = plugin_usage(plugin_name, entry)
-        err_console.print(f"[yellow]Usage: {usage}[/yellow]\n")
-        return
+    usage = plugin_usage(plugin_name, entry)
 
     try:
+        tokens = shlex.split(arg_string)
+    except ValueError:
+        tokens = []  # parse_plugin_args reports the bad quoting
+    if "--help" in tokens:
+        console.print(f"Usage: {usage}", markup=False, highlight=False)
+        return OK
+
+    if not arg_string.strip() and any(p.get("required") for p in entry["params"]):
+        err_console.print(f"Usage: {usage}\n", style="yellow", markup=False)
+        return USAGE
+    try:
         kwargs = parse_plugin_args(entry["params"], arg_string)
-        result = entry["fn"](ctx, **kwargs)
-        render_result(result)
     except ValueError as e:
-        err_console.print(f"[red]{e}[/red]\n")
+        err_console.print(str(e), style="red", markup=False)
+        err_console.print(f"Usage: {usage}\n", style="yellow", markup=False)
+        return USAGE
+
+    try:
+        result = entry["fn"](ctx, **kwargs)
+    except ValueError as e:
+        err_console.print(f"{e}\n", style="red", markup=False)
+        return FAILED
+    except Exception as e:
+        err_console.print(
+            f"error: {type(e).__name__}: {e}\n", style="red", markup=False
+        )
+        return FAILED
+    render_result(result)
+    return OK
 
 
-def show_query(conn: sqlite3.Connection, sql: str):
-    """Execute a SQL query and display results as a rich table."""
+def show_query(conn: sqlite3.Connection, sql: str) -> int:
+    """Execute a SQL query and display results as a rich table; return its exit code."""
     try:
         cursor = conn.execute(sql)
         rows = cursor.fetchall()
         if not rows:
             err_console.print("[yellow]No results.[/yellow]\n")
-            return
+            return OK
 
         columns = [desc[0] for desc in cursor.description]
 
@@ -396,8 +421,10 @@ def show_query(conn: sqlite3.Connection, sql: str):
 
         console.print(table)
         console.print(f"\n[dim]{len(rows)} row(s)[/dim]\n")
+        return OK
     except Exception as e:
-        err_console.print(f"[red]SQL error: {e}[/red]\n")
+        err_console.print(f"SQL error: {e}\n", style="red", markup=False)
+        return FAILED
 
 
 def show_tables(conn: sqlite3.Connection, headers: bool = False):
@@ -413,6 +440,115 @@ def show_tables(conn: sqlite3.Connection, headers: bool = False):
                 # col: (cid, name, type, notnull, dflt_value, pk)
                 console.print(f"    [dim]{col[1]}[/dim]  {col[2]}")
     console.print()
+
+
+@dataclass(slots=True)
+class Session:
+    """The loaded log a command runs against; the REPL replaces it on reload."""
+
+    file: Path
+    log: TrainingLog
+    db: sqlite3.Connection
+    ctx: PluginContext
+    add_session: PromptSession | None = None
+
+
+def run_query(db: sqlite3.Connection, args: str) -> int:
+    """`query <name>` runs a stored query, `query <SQL>` runs the SQL."""
+    args = args.strip()
+    if not args:
+        err_console.print("[yellow]Usage: query <name> | query SELECT ...[/yellow]")
+        return USAGE
+    if " " in args:
+        return show_query(db, args)
+    rows = db.execute("SELECT sql FROM queries WHERE name = ?", (args,)).fetchall()
+    if rows:
+        return show_query(db, rows[0][0])
+    available = [
+        r[0] for r in db.execute("SELECT name FROM queries ORDER BY name").fetchall()
+    ]
+    if available:
+        err_console.print(
+            f"Unknown query '{args}'. Available: {', '.join(available)}",
+            style="red",
+            markup=False,
+        )
+    else:
+        err_console.print("[red]No stored queries found in log file.[/red]")
+    return USAGE
+
+
+def run_lint(log: TrainingLog) -> int:
+    """List the log's diagnostics; fail if any is an error (warnings pass)."""
+    if not log.diagnostics:
+        console.print("[green]No parse errors found.[/green]\n")
+        return OK
+    for d in log.diagnostics:
+        prefix = "warning: " if d.severity == "warning" else ""
+        console.print(
+            f"Line {d.line}, col {d.col}: {prefix}{d.message}",
+            markup=False,
+            highlight=False,
+        )
+    console.print()
+    return FAILED if any(d.severity == "error" for d in log.diagnostics) else OK
+
+
+def run_add_command(state: Session, args: str) -> int:
+    """Prompt for a session and append it to the file; doesn't reload."""
+    if args:
+        err_console.print("[yellow]Usage: add[/yellow]")
+        return USAGE
+    if state.add_session is None:
+        state.add_session = make_add_session()
+    written = run_add(
+        state.log, state.file, make_add_ask(state.add_session), date.today(), _echo
+    )
+    if written is None:
+        console.print()
+        return FAILED
+    name = written.name or "session"
+    console.print(
+        f"Added {written.date.isoformat()} {name} to {state.file}.\n", markup=False
+    )
+    return OK
+
+
+def run_command(state: Session, command: str, args: str) -> int:
+    """Run one command line against the loaded log; return its exit code.
+
+    The REPL and the one-shot form both run commands through here, except the
+    REPL-only `help`, `reload`, `exit` and `quit`.
+    """
+    if command == "plugins":
+        show_plugin_list()
+        return OK
+    if command == "tables":
+        show_tables(state.db, headers="-h" in args.split())
+        return OK
+    if command == "query":
+        return run_query(state.db, args)
+    if command == "lint":
+        return run_lint(state.log)
+    if command == "add":
+        return run_add_command(state, args)
+    if command in PLUGINS:
+        return run_plugin(state.ctx, command, args)
+    err_console.print(f"Unknown command: {command}", style="red", markup=False)
+    return USAGE
+
+
+def reload_session(state: Session) -> bool:
+    """Load the file again into `state`; on an error, keep the old log."""
+    try:
+        log, db, ctx = load_log(state.file)
+    except Exception as e:
+        err_console.print(f"[red]✗[/red] Error reloading file: {e}\n")
+        return False
+    state.db.close()
+    state.log, state.db, state.ctx = log, db, ctx
+    print_load_summary(log)
+    return True
 
 
 @click.command()
@@ -432,126 +568,43 @@ def cli(file):
         err_console.print(f"[red]✗[/red] Error loading file: {e}", style="red")
         raise click.Abort()
 
+    state = Session(file=file, log=log, db=db, ctx=ctx)
     session = PromptSession(completer=build_completer(log))
-    add_session = make_add_session()
 
     console.print("Type 'help' for commands, 'exit' to quit\n")
 
-    # Main REPL loop
     while True:
         try:
             user_input = session.prompt("ox> ").strip()
-
             if not user_input:
-                continue  # Empty input, show prompt again
+                continue
 
-            # Parse the command
             parts = user_input.split(maxsplit=1)
             command = parts[0].lower()
             args = parts[1] if len(parts) > 1 else ""
 
-            # Handle commands
-            if command == "exit" or command == "quit":
+            if command in ("exit", "quit"):
                 console.print("[cyan]Goodbye![/cyan]")
                 break
-
             elif command == "help":
                 show_help()
-
-            elif command == "plugins":
-                show_plugin_list()
-
-            elif command == "query":
-                if not args:
-                    err_console.print(
-                        "[yellow]Usage: query <name> | query SELECT ...[/yellow]"
-                    )
-                elif " " not in args.strip():
-                    rows = db.execute(
-                        "SELECT sql FROM queries WHERE name = ?", (args.strip(),)
-                    ).fetchall()
-                    if rows:
-                        show_query(db, rows[0][0])
-                    else:
-                        available = [
-                            r[0]
-                            for r in db.execute(
-                                "SELECT name FROM queries ORDER BY name"
-                            ).fetchall()
-                        ]
-                        if available:
-                            err_console.print(
-                                f"[red]Unknown query '{args.strip()}'. Available: {', '.join(available)}[/red]"
-                            )
-                        else:
-                            err_console.print(
-                                "[red]No stored queries found in log file.[/red]"
-                            )
-                else:
-                    show_query(db, args)
-
-            elif command == "add":
-                if args:
-                    err_console.print("[yellow]Usage: add[/yellow]")
-                    continue
-                written = run_add(
-                    log, file, make_add_ask(add_session), date.today(), _echo
-                )
-                if written is None:
-                    console.print()
-                    continue
-                try:
-                    new_log, new_db, new_ctx = load_log(file)
-                    db.close()
-                    log, db, ctx = new_log, new_db, new_ctx
-                    print_load_summary(log)
-                    session.completer = build_completer(log)
-                except Exception as e:
-                    err_console.print(f"[red]✗[/red] Error reloading file: {e}\n")
-                name = written.name or "session"
-                console.print(
-                    f"Added {written.date.isoformat()} {name} to {file}.\n",
-                    markup=False,
-                )
-
-            elif command == "tables":
-                show_tables(db, headers="-h" in args.split())
-
             elif command == "reload":
-                try:
-                    err_console.print(f"[cyan]Reloading {file}...[/cyan]")
-                    new_log, new_db, new_ctx = load_log(file)
-                    db.close()
-                    log, db, ctx = new_log, new_db, new_ctx
-                    print_load_summary(log)
-                    session.completer = build_completer(log)
-                except Exception as e:
-                    err_console.print(f"[red]✗[/red] Error reloading file: {e}\n")
-
-            elif command == "lint":
-                if not log.diagnostics:
-                    console.print("[green]No parse errors found.[/green]\n")
-                else:
-                    for d in log.diagnostics:
-                        prefix = "warning: " if d.severity == "warning" else ""
-                        console.print(
-                            f"Line {d.line}, col {d.col}: {prefix}{d.message}"
-                        )
-                    console.print()
-
-            elif command in PLUGINS:
-                run_plugin(ctx, command, args)
-
+                err_console.print(f"[cyan]Reloading {file}...[/cyan]")
+                if reload_session(state):
+                    session.completer = build_completer(state.log)
             else:
-                err_console.print(f"[red]Unknown command: {command}[/red]")
-                console.print("Type 'help' for available commands")
+                code = run_command(state, command, args)
+                if command == "add" and code == OK and reload_session(state):
+                    session.completer = build_completer(state.log)
+                elif command not in REPL_COMMANDS and command not in PLUGINS:
+                    console.print("Type 'help' for available commands")
 
         except KeyboardInterrupt:
             continue  # Ctrl+C just cancels current line
         except EOFError:
             break  # Ctrl+D exits
 
-    db.close()
+    state.db.close()
 
 
 if __name__ == "__main__":

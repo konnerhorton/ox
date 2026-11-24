@@ -1,17 +1,10 @@
 """End-to-end tests for `add` in the REPL, driven through prompt_toolkit pipe input."""
 
-import re
-import threading
-import time
 from datetime import date
 
 import pytest
-from click.testing import CliRunner
-from prompt_toolkit.application import create_app_session
-from prompt_toolkit.input import create_pipe_input
-from prompt_toolkit.output import DummyOutput
 
-from ox.cli import cli
+from tests.repl_driver import drive
 
 ROOT = """\
 @session
@@ -25,8 +18,6 @@ bench-press: 140lb 5x5
 
 JAN = "2025-01-03 T squat: 185lb 5x5\n"
 
-PAUSE = 0.05
-
 TAB, ENTER, CTRL_C, CTRL_D, CLEAR = "\t", "\r", "\x03", "\x04", "\x15"
 
 
@@ -36,30 +27,6 @@ def log_path(tmp_path):
     path = tmp_path / "log.ox"
     path.write_text(ROOT)
     return path
-
-
-def drive(path, keys: list[str]) -> str:
-    """Run the REPL on `path`, sending each item of `keys` as typed input.
-
-    Items go in with a short pause between them, and a Tab is sent on its
-    own: completion runs as a background task, so a Tab or Enter arriving
-    before it settles acts on the uncompleted text.
-    """
-    chunks = [part for key in keys for part in re.split(r"(\t)", key) if part]
-
-    def feed(pipe):
-        for chunk in chunks:
-            time.sleep(PAUSE)
-            pipe.send_text(chunk)
-
-    with create_pipe_input() as pipe:
-        feeder = threading.Thread(target=feed, args=(pipe,), daemon=True)
-        feeder.start()
-        with create_app_session(input=pipe, output=DummyOutput()):
-            result = CliRunner().invoke(cli, [str(path)])
-        feeder.join()
-    assert result.exception is None, result.output
-    return result.output
 
 
 def line(text=""):
