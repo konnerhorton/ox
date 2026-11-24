@@ -147,3 +147,112 @@ Tests run `cli` through click's `CliRunner`, which keeps stdout and stderr apart
 13. **`ox --help`** lists the commands and the `FILE [COMMAND [ARGS]...]` form; `ox --version` prints the
     version.
 14. **No regressions:** the existing tests pass, with `test_cli.py`'s warning tests reading stderr; ruff passes.
+
+## Plan
+
+Four build commits, all on Opus: the dispatch and stream rules carry the spec's decisions, and the split between the
+steps is too small to justify a session change for Sonnet. Each commit has ruff and the full test suite green. New
+tests go in `tests/test_cli_oneshot.py`, through `CliRunner` (click 8.3 keeps `result.stdout` and `result.stderr`
+apart).
+
+### 1. `one-shot-cli: print errors and warnings on stderr` (Opus)
+- `src/ox/cli.py`: add `err_console = Console(stderr=True)` next to `console`. Both resolve `sys.stdout` and
+  `sys.stderr` at print time, so `CliRunner` and `capsys` capture them. Move to `err_console`, per decision 8:
+  `render_result`'s table warnings and `No results.`; `show_query`'s `No results.` and `SQL error`; `run_plugin`'s
+  usage line and `ValueError` message; the REPL's `Unknown command`, `Unknown query`, `No stored queries`,
+  `Usage: query …`, `Usage: add`, load and reload errors; all of `print_load_summary` (`✓ Loaded` lines, load
+  warnings, the parse-error count) and the `Loading`/`Reloading` lines. The `lint` diagnostics, `Added …`, the
+  help text, `Goodbye!` and the `Type 'help'` banner stay on stdout.
+- No behavior change in the REPL: both streams are the terminal.
+- Tests: `tests/test_cli.py`'s warning and `No results.` tests read `capsys.readouterr().err`; the
+  warnings-above-the-table test checks warnings on stderr and the table on stdout (AC 8, first half, at unit
+  level). `tests/test_cli_add.py` still passes: `drive` reads `result.output`, which holds both streams.
+
+### 2. `one-shot-cli: run REPL commands through one dispatch` (Opus)
+- `src/ox/cli.py`:
+  - A mutable `@dataclass(slots=True) class Session` (`file`, `log`, `db`, `ctx`, `add_session: PromptSession |
+    None = None`), and constants `OK, FAILED, USAGE = 0, 1, 2`.
+  - `run_command(state: Session, command: str, args: str) -> int`, holding every branch of today's loop except
+    `help`, `reload`, `exit` and `quit`, each returning its code per decision 9:
+    - `plugins`, `tables` (`-h` as today): `OK`.
+    - `query`: no args → usage, `USAGE`; one token → stored query, unknown name → `USAGE`; SQL → `show_query`,
+      which now returns `OK`, or `FAILED` on an SQL error.
+    - `lint`: lists diagnostics as today; `FAILED` if any has `severity == "error"`, else `OK` (decision 4).
+    - `add`: args → `Usage: add`, `USAGE`. Otherwise creates `state.add_session` on first use, runs `run_add`,
+      prints `Added <date> <name> to <file>.` and returns `OK`; `None` from `run_add` → `FAILED`. It doesn't
+      reload (decision 11). The terminal check is the one-shot's, in step 3.
+    - a plugin → `run_plugin`; anything else → `Unknown command: <name>` on stderr, `USAGE`.
+  - `run_plugin(ctx, name, args) -> int` splits the two kinds of `ValueError` (decision 9): `--help` among the
+    `shlex.split` tokens prints `plugin_usage` on stdout, `OK` (decision 12); no args with a required param, or
+    `parse_plugin_args` raising, prints the message (and the usage line) on stderr, `USAGE`; then the call itself:
+    `ValueError` → its message, `FAILED`; any other `Exception` → `error: <Type>: <message>`, `FAILED`. Its
+    unreachable `Unknown plugin` branch goes, since `run_command` checks the name first.
+  - The REPL loop: `help`, `reload`, `exit`/`quit` stay in the loop; everything else calls
+    `run_command(state, command, args)` and ignores the code. After `add` returns `OK`, the loop reloads the log
+    and rebuilds the completer as today. The `Added …` line now prints before the reload summary instead of after
+    it (the alternative is a reload callback passed into `run_command`, only to keep that order). After an
+    unknown command the loop still prints `Type 'help' for available commands`, which `run_command` leaves out
+    because the one-shot has no `help`.
+- Tests (`tests/test_cli_oneshot.py`, the REPL half, through the pipe-input `drive` helper, moved from
+  `tests/test_cli_add.py` to `tests/repl_driver.py` and given an `argv` parameter):
+  - AC 6: a user plugin that raises `RuntimeError("boom")` prints `error: RuntimeError: boom`, and a following
+    `tables` still runs.
+  - AC 10, REPL half: `volume --help` prints `volume`'s usage line.
+  - The user plugins for AC 5, 6 and 8 are written by a fixture into `tmp_path` as `.py` files with a
+    `register()` (as in `examples/plugin_template.py`), loaded by an `@plugin` line in the fixture log.
+
+### 3. `one-shot-cli: run one command from the command line` (Opus)
+- `src/ox/cli.py`:
+  - `cli` takes `file` (`click.Path(exists=True, path_type=Path)`, as today), `command` (`required=False`) and
+    `args` (`nargs=-1, type=click.UNPROCESSED`), with `context_settings={"ignore_unknown_options": True,
+    "allow_interspersed_args": False}`, so every argument after the file belongs to the command (Spec
+    "Changes"). `ox` with no file and `ox volume -m squat` fail in click with exit 2 (AC 12).
+  - No command → the REPL, unchanged.
+  - With a command: `help`, `reload`, `exit`, `quit` → `<command> works only in the REPL` on stderr, exit 2,
+    before loading. Load the log without the `Loading`/`✓ Loaded` lines; a load error prints on stderr and exits
+    1. `print_load_warnings(log, parse_errors=command != "lint")`, split out of `print_load_summary`, prints the
+    load warnings and the parse-error count on stderr (decision 8). `args` is joined with `" ".join` for `query`
+    and `shlex.join` otherwise (decision 10).
+  - `add` checks for a terminal first: `sys.stdin.isatty()` or a prompt_toolkit input already set for the app
+    session (`get_app_session()._input is not None`, the same private check prompt_toolkit's own
+    `create_app_session` makes; there's no public one). Without either it prints `add needs a terminal`,
+    exit 1 (decision 11). The check is only in the one-shot: the REPL already has a terminal.
+  - `ctx.exit(run_command(...))`.
+  - The docstring (`ox --help`) shows `ox FILE [COMMAND [ARGS]...]`, says no command opens the REPL, and lists
+    the commands: plugins by name, `query`, `lint`, `tables`, `plugins`, `add` (AC 13). `\b` keeps the list
+    unwrapped.
+- Tests (`tests/test_cli_oneshot.py`), on fixture logs in `tmp_path`:
+  - AC 1: `volume -m squat` exits 0, and its stdout appears verbatim in the REPL output of `drive` for the same
+    line; no `Loading` or `Loaded` in stdout or stderr.
+  - AC 2: `query "SELECT 1 AS x"` and `query SELECT 1 AS x` give the same stdout, with `x` and `1`; a user plugin
+    that returns its `session` arg as `TextResult` prints `upper day` for `--session "upper day"`.
+  - AC 3: a stored query by name.
+  - AC 4: each usage error, parametrized, checking exit 2, the message in stderr and empty stdout.
+  - AC 5: `query SELECT nope`, the `ValueError` and `RuntimeError` plugins, and a log that fails to load: a file
+    that isn't UTF-8, which `_parse_single_file`'s `read()` raises on. A failing `@plugin` file doesn't count:
+    it's a load warning, not a load error.
+  - AC 7: clean, warnings-only and error logs; stderr never contains `parse error(s)`.
+  - AC 8: the warning plugin (table on stdout, warning on stderr); an empty query (`No results.` on stderr, stdout
+    empty); `plugins` on a log with a parse error (count on stderr); a `@plugin` file that fails to load (its
+    warning on stderr).
+  - AC 9: `plugins`, `tables`, `tables -h` stdout equals the matching output from `drive`.
+  - AC 10: `volume --help` stdout holds the usage line, exit 0.
+  - AC 11: `add` through `drive` with `argv=[path, "add"]`: writes, `Added …`, exit 0; Ctrl+D: `Cancelled.`,
+    file unchanged, exit 1; plain `CliRunner` with no pipe: `add needs a terminal`, file unchanged, exit 1.
+  - AC 12: no args, `ox volume -m squat`, a log named `notes.txt` (opens the REPL; `drive` sends `exit`).
+  - AC 13: `--help` lists `FILE [COMMAND [ARGS]...]` and the commands; `--version`.
+  - AC 14: the whole suite and ruff.
+
+### 4. `one-shot-cli: document the one-shot form, close out` (Opus)
+- `SPEC.md` "CLI": already written in the spec commit; check it against what shipped.
+- `README.md` Quick Start and `docs/getting-started.md` (after the first log): the one-shot form with a shipped
+  plugin (`ox lift.ox volume -m squat`), `lint` in an on-save hook, the exit codes in one line.
+- `CLAUDE.md`: the "REPL reads nothing from piped stdin" note becomes: to run a command from a script, use
+  `ox <file> <command> [args...]`; results on stdout, the rest on stderr, exit codes in SPEC "CLI".
+- `CHANGELOG.md` Unreleased: the one-shot form, and the REPL no longer exiting on a plugin error (it prints
+  `error: …` and carries on).
+- `docs/work/TODO.md`: the three items from Spec "Changes" (a default log; `add` from flags or stdin;
+  machine-readable output), each with its trigger.
+- `STATUS.md`: remove the `one-shot-cli` block, Next becomes `repl-summary`, add the one-shot form to Done.
+- Look at the real output once, in a terminal and piped: `ox examples/example.ox volume -m squat`, `… | cat`,
+  `… > /dev/null` (only stderr shows), `ox examples/example.ox lint; echo $?`.
