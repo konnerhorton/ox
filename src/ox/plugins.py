@@ -7,7 +7,8 @@ and returns a TableResult, TextResult, PlotResult, or PanelsResult (titled
 results of the first three, which the CLI lays out side by side).
 
 Discovery sources (loaded in order):
-1. Built-in plugins (volume, e1rm, weighin, wendler531, srpe, formats, movements)
+1. Built-in plugins (volume, e1rm, weighin, wendler531, srpe, formats, movements,
+   mix, progress, summary)
 2. @plugin directives in .ox files
 
 A log configures a plugin with `@plugin "<name>" "<config>"`, or on the line
@@ -258,6 +259,7 @@ def _load_builtins() -> None:
         movements,
         progress,
         srpe,
+        summary,
         volume,
         weighin,
         wendler531,
@@ -273,6 +275,7 @@ def _load_builtins() -> None:
         movements,
         mix,
         progress,
+        summary,
     ):
         _register_descriptors(mod.register(), f"builtin:{mod.__name__}")
 
