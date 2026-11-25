@@ -204,8 +204,8 @@ These settle the 2026-11-17 open questions, now that the panels' plugins are bui
    - `panels` not a list: warning; defaults. An item that isn't a non-empty string: warning naming its position;
      that item is skipped.
    - A config that doesn't parse already warns at load (`plugin-config`), and `summary` then sees no config, so the
-     defaults show. Accepted (spec review, 2026-11-24), even though such a config may have meant `enabled: False`; the load
-     warning says what happened.
+     defaults show. Accepted (spec review, 2026-11-24), even though such a config may have meant
+     `enabled: False`; the load warning says what happened.
 4. **Running a panel.** The first word is the plugin name, the rest its argument string, split as the REPL splits a
    line. The title is the command as written. Each failure is one line in the panel's `error`, and the other panels
    still run:
@@ -219,8 +219,8 @@ These settle the 2026-11-17 open questions, now that the panels' plugins are bui
    text, or a `PlotResult` with no lines. A default panel with no data is left out, warnings and all (decision 20).
    A configured panel with no data shows `no data`, dim. An error is never "no data": a failing default panel shows.
 6. **A table's warnings in a panel** are one dim yellow line under the table, `1 warning: run '<command>' to see it`
-   (or `N warnings: ...`). Accepted in spec review: `mix` warns per unmatched movement, and printing every line would make the
-   panel taller than its table.
+   (or `N warnings: ...`). Accepted in spec review: `mix` warns per unmatched movement, and printing every line
+   would make the panel taller than its table.
 7. **Layout.** Each panel is a `rich.panel.Panel` with its title on the border, as wide as its content. Panels go
    left to right in config order, laid out by `rich.columns.Columns`, which wraps to a new row when the terminal is
    too narrow. Tables drop the `N row(s)` footer the REPL prints under them. Plots are allowed; none is a default.

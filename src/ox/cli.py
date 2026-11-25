@@ -10,7 +10,7 @@ from importlib.metadata import version as _pkg_version
 import click
 from pathlib import Path
 from tree_sitter import Parser
-from rich.console import Console
+from rich.console import Console, Group, RenderableType
 from rich import box
 from rich.table import Table
 from rich.text import Text
@@ -348,6 +348,31 @@ def show_plugin_list():
     console.print()
 
 
+def result_renderable(result, footer: bool = True) -> RenderableType | None:
+    """The `rich` renderable for a plugin result, or None for an empty table.
+
+    Args:
+        result: A TableResult, TextResult or PlotResult
+        footer: Whether a table ends with its `N row(s)` line
+    """
+    if isinstance(result, TableResult):
+        if not result.rows:
+            return None
+        table = Table(box=DEFAULT_TABLE_BOX)
+        for col in result.columns:
+            table.add_column(col, style="cyan")
+        for row in result.rows:
+            table.add_row(*(Text(str(v)) for v in row))
+        if not footer:
+            return table
+        return Group(table, Text(""), Text(f"{len(result.rows)} row(s)", style="dim"))
+    if isinstance(result, TextResult):
+        return result.text
+    if isinstance(result, PlotResult):
+        return Group(*result.lines)
+    return None
+
+
 def render_result(result):
     """Render a plugin result to the console."""
     if isinstance(result, TableResult):
@@ -356,18 +381,12 @@ def render_result(result):
         if not result.rows:
             err_console.print("[yellow]No results.[/yellow]\n")
             return
-        table = Table(box=DEFAULT_TABLE_BOX)
-        for col in result.columns:
-            table.add_column(col, style="cyan")
-        for row in result.rows:
-            table.add_row(*(Text(str(v)) for v in row))
-        console.print(table)
-        console.print(f"\n[dim]{len(result.rows)} row(s)[/dim]\n")
+        console.print(result_renderable(result))
+        console.print()
     elif isinstance(result, TextResult):
-        console.print(result.text)
+        console.print(result_renderable(result))
     elif isinstance(result, PlotResult):
-        for line in result.lines:
-            console.print(line)
+        console.print(result_renderable(result))
         console.print()
 
 
