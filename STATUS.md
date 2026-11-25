@@ -1,9 +1,12 @@
 # Status
 
-**Next:** run `project-checkpoint` (the last one was before `movements`, `mix`, `srpe-load`, `progress`,
-`one-shot-cli` and `repl-summary`), then pick the next unit.
+**Next:** `tui`, a full-screen interface for browsing sessions and the summary; intent written, on
+branch `tui`. Its plan should start with three refactors (from checkpoint 3): make `progress`'s `_changes` a public
+helper, for the session detail; move `result_renderable` out of `cli.py` into a rendering module, since the TUI uses
+it and `cli.py` loses the REPL later; make `completion._session_name_index`, which `cli.py` already imports, public
+or shared with the sessions list.
 
-Last checkpoint: 2, after time-windows, 2026-11-21, `70fa26c`.
+Last checkpoint: 3, after repl-summary, 2026-11-25, `acb4910`.
 
 ## Open
 
@@ -31,8 +34,9 @@ Last checkpoint: 2, after time-windows, 2026-11-21, `70fa26c`.
 - **Time windows:** `-s/--since` and `--until` on `volume`, `e1rm`, `srpe`, `weighin`, parsed by `time_window`
   in `ox.sql_utils` for user plugins too.
 - **CLI:** REPL that opens on the `summary` panels (configured in the log), with `add`, `plugins`, `query`,
-  `tables`, `lint`, `reload`, plugins by name, and context-aware tab completion (movement and session names); the same commands one-shot from the shell,
-  `ox <file> <command> [args...]`, with results on stdout and exit codes (SPEC "CLI").
+  `tables`, `lint`, `reload`, plugins by name, and context-aware tab completion (movement and session names); the
+  same commands one-shot from the shell, `ox <file> <command> [args...]`, with results on stdout and exit codes
+  (SPEC "CLI").
 - **Editors:** LSP (diagnostics, completion, folding); VSCode extension on the Marketplace
   (`konnerhorton.ox-training-log`); micro plugin, installed by hand.
 - **Distribution:** on PyPI as `ox-train` (v0.6.1); a `v*` tag releases through

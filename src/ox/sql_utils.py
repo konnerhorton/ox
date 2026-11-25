@@ -2,7 +2,7 @@
 
 Plugins may import `parse_plugin_args`, `plugin_usage`, `weight_sql_expr`,
 `time_bin_expr`, and for time windows `time_window`, `Window`, `SINCE_PARAM` and
-`UNTIL_PARAM` from here; see docs/plugins.md, "Helpers".
+`UNTIL_PARAM` from here; see "Helpers" in the plugin docs.
 """
 
 import calendar

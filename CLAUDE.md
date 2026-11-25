@@ -15,7 +15,9 @@ Status and what's next: `STATUS.md`.
   ```
   The grammar is compiled into ox-train itself as `ox._grammar` (root `setup.py`). `[tool.uv] cache-keys`
   in `pyproject.toml` lists `parser.c`, so the next `uv sync` or `uv run` rebuilds the extension.
-- Symptom of a stale C extension: a large, scattered wave of "Syntax error" diagnostic failures across `test_parse`/`test_db`/`test_integration` while `git status` is clean and `grammar.js` visibly contains the rule being rejected. Force a rebuild with `uv sync --reinstall-package ox-train` before investigating further.
+- Symptom of a stale C extension: a large, scattered wave of "Syntax error" diagnostic failures across
+  `test_parse`/`test_db`/`test_integration` while `git status` is clean and `grammar.js` visibly contains the rule
+  being rejected. Force a rebuild with `uv sync --reinstall-package ox-train` before investigating further.
 - Releasing the VSCode extension (`editors/vscode`): bump `version` in `package.json`, add a `CHANGELOG.md`
   entry, then `npm install && npx -p node@22 -p @vscode/vsce -c "vsce package"` (system Node is 18, an apt
   package — don't replace it; `vsce` needs ≥20). Upload the `.vsix` at
@@ -69,27 +71,8 @@ examples/
 
 ## .ox File Format
 
-Every form, with examples: `docs/getting-started.md` (`@template` is only in the grammar). The notation:
-
-```
-# Comments start with #
-2025-01-10 T pullups: BW 5x10            # single-line entry: date T movement: weight distance duration reps "note"
-@session ... @end                         # session block; date: is required and comes first
-2025-01-10 W 185lb T06:30 "home"         # weigh-in: date W weight [time] [scale]
-2025-01-10 note "deload week"            # note
-2025-01-10 query "name" "SQL"            # stored query
-@include "other.ox"   @plugin "my_plugin.py"
-@plugin "volume" "{'a': [1]}"   @plugin "my_plugin.py" "{...}"   # config: Python literal, may span lines
-@movement squat ... @end   @template "name" ... @end
-
-# Session fields: date: (required, first), name:, completed:, format:, srpe: <rating> <duration> ["note"], note:
-# completed: defaults to true; false marks a planned session
-# Weight: 24kg, BW, 24kg+32kg (combined), 24kg/32kg/48kg (progressive), 160/185/210lb (implied unit);
-#   any pint-compatible mass unit
-# Reps: 5x5 (sets x reps), 5/5/5 (per-set reps)
-# Duration: ISO 8601 (PT30M, PT1H30M15S), progressive PT30S/PT25S/PT20S
-# Distance: numeric + unit (m, km, ft, mi, etc.), progressive 100m/200m/400m or 100/200/400m
-```
+Every form, with examples: `docs/getting-started.md` (`@template` is only in the grammar; it's parsed and not
+processed).
 
 Weight, duration, and distance are independent per-set fields — a set may carry all of them at once.
 Each applies to every rep in the set, so totals multiply by reps (`3x6 50yd` is 900yd, `3x5 PT30S` is 7m30s).
@@ -108,11 +91,14 @@ training that happened.
 - Movement names are hyphenated lowercase (e.g. `kb-oh-press`, `bench-press`)
 - `to_ox()` methods serialize back to .ox format (round-trip support)
 - Tree-sitter nodes are processed in `parse.py`; data structures live in `data.py` — keep this separation
-- All analysis features are plugins (builtins or user-defined). Plugins receive `PluginContext(db, log)` and return `TableResult`, `TextResult`, `PlotResult` or `PanelsResult`
-- Plugin param `name`s are Python identifiers; the CLI flag is the name with `_` → `-` (`start_date` → `--start-date`, the only accepted spelling)
+- All analysis features are plugins (builtins or user-defined). Plugins receive `PluginContext(db, log)` and return
+  `TableResult`, `TextResult`, `PlotResult` or `PanelsResult`
+- Plugin param `name`s are Python identifiers; the CLI flag is the name with `_` → `-` (`start_date` →
+  `--start-date`, the only accepted spelling)
 - A plugin param named `movement` or `movements` gets movement-name completion in the REPL (`ox.completion`)
 - A plugin param named `session` gets completion of completed session names, inserted shell-quoted
 - Published docs (`docs/*.md` outside `docs/work/`, `README.md`) and `CHANGELOG.md` show only shipped plugins in
   examples; an intent's hypothetical plugins stay in its work file (`tests/test_mix.py` checks the known ones)
-- CLI commands: `plugins` to list available plugins, `query` for raw SQL. Plugins are invoked by name directly (e.g. `volume -m squat`)
+- CLI commands: `plugins` to list available plugins, `query` for raw SQL. Plugins are invoked by name directly
+  (e.g. `volume -m squat`)
 
