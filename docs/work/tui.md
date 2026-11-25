@@ -88,3 +88,24 @@ author can use it for a while before the REPL is retired.
    terminal, then show up without a key.
 10. **No `add` in the TUI.** Sessions are added from the CLI (`ox <file> add`) or the editor, and decision 9 shows
     them. Handing the terminal to `add`'s prompts, as `e` does to the editor, was considered and left out for now.
+
+### Notes for the spec (2026-11-25)
+Facts checked in the code at checkpoint 3, for the spec and plan to start from:
+- **Refactors the plan starts with** (also in `STATUS.md`): `progress`'s `_changes(prev, cur)`
+  (`src/ox/builtins/progress.py:49`) is private and the detail pane needs it; `result_renderable`
+  (`src/ox/cli.py:360`) renders every result as `rich` and belongs in a module of its own, since `cli.py` loses
+  the REPL in `retire-repl`; `completion._session_name_index` (`src/ox/completion.py:134`) is already imported
+  privately by `cli.py`, and the sessions list is close to it.
+- **Source locations:** `TrainingSession` (`src/ox/data.py:313`) carries no file or line. `PluginDirective`
+  already does (`file`, `line`, built in `parse.py`'s plugin directive processing from `node.start_point`), which
+  is the pattern to follow, including for sessions from an `@include`d file.
+- **Textual** is not yet a dependency.
+
+Questions the spec has to settle:
+- Whether single-line entries count as sessions in the list (they parse to `TrainingSession`), and how a planned
+  one is marked.
+- The key bindings, the key back to home, and the footer.
+- How `e` passes the line to `$EDITOR` (`+N` works for vi, nano and micro, not every editor), and what happens
+  when `$EDITOR` is unset.
+- The reload timer's interval, and what the screen shows while a reload fails.
+- The acceptance criteria, as `run_test()` checks.
