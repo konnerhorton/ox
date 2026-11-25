@@ -10,8 +10,10 @@ from importlib.metadata import version as _pkg_version
 import click
 from pathlib import Path
 from tree_sitter import Parser
-from rich.console import Console
+from rich.console import Console, ConsoleOptions, Group, RenderableType
+from rich.measure import Measurement
 from rich import box
+from rich.panel import Panel as RichPanel
 from rich.table import Table
 from rich.text import Text
 from prompt_toolkit import PromptSession
@@ -19,6 +21,7 @@ from prompt_toolkit.application import get_app_session
 from prompt_toolkit.key_binding import KeyBindings
 
 from ox.add import run_add
+from ox.builtins.summary import startup_enabled, summary_report
 from ox.parse import process_include_directive, process_plugin_directive, process_node
 from ox.data import (
     Diagnostic,
@@ -38,10 +41,13 @@ from ox.plugins import (
     LOAD_WARNINGS,
     PLUGINS,
     USER_PLUGINS,
+    Panel,
+    PanelsResult,
     PlotResult,
     PluginContext,
     TableResult,
     TextResult,
+    has_data,
     load_plugins,
 )
 from ox.sql_utils import parse_plugin_args, plugin_usage
@@ -318,6 +324,9 @@ def show_help():
     )
     console.print("  [green]plugins[/green]            - List available plugins")
     console.print(
+        "  [green]summary[/green]            - Show the summary printed at startup"
+    )
+    console.print(
         "  [green]<plugin>[/green] [ARGS]    - Run a plugin by name (e.g. [green]volume -m squat[/green])"
     )
     console.print(
@@ -348,26 +357,112 @@ def show_plugin_list():
     console.print()
 
 
-def render_result(result):
-    """Render a plugin result to the console."""
+def result_renderable(result, footer: bool = True) -> RenderableType | None:
+    """The `rich` renderable for a plugin result, or None for an empty table.
+
+    Args:
+        result: A TableResult, TextResult or PlotResult
+        footer: Whether a table ends with its `N row(s)` line
+    """
     if isinstance(result, TableResult):
-        for warning in result.warnings:
-            err_console.print(warning, style="yellow", markup=False)
         if not result.rows:
-            err_console.print("[yellow]No results.[/yellow]\n")
-            return
+            return None
         table = Table(box=DEFAULT_TABLE_BOX)
         for col in result.columns:
             table.add_column(col, style="cyan")
         for row in result.rows:
             table.add_row(*(Text(str(v)) for v in row))
-        console.print(table)
-        console.print(f"\n[dim]{len(result.rows)} row(s)[/dim]\n")
+        if not footer:
+            return table
+        return Group(table, Text(""), Text(f"{len(result.rows)} row(s)", style="dim"))
+    if isinstance(result, TextResult):
+        return result.text
+    if isinstance(result, PlotResult):
+        return Group(*result.lines)
+    return None
+
+
+def panel_body(panel: Panel) -> RenderableType:
+    """What a panel shows: its error, `no data`, or its result without a footer."""
+    if panel.error is not None:
+        return Text(panel.error, style="red")
+    if not has_data(panel.result):
+        return Text("no data", style="dim")
+    body = result_renderable(panel.result, footer=False)
+    warnings = getattr(panel.result, "warnings", ())
+    if not warnings:
+        return body
+    n = len(warnings)
+    noun, it = ("warning", "it") if n == 1 else ("warnings", "them")
+    line = f"{n} {noun}: run '{panel.title}' to see {it}"
+    return Group(body, Text(line, style="dim yellow"))
+
+
+class _PanelRows:
+    """Panels left to right, starting a new row when the next one doesn't fit.
+
+    Unlike `rich.columns.Columns`, which aligns its items in a grid (so the
+    widest panel sets every column's width), each row holds as many panels as
+    fit at their own widths.
+    """
+
+    GAP = 1
+
+    def __init__(self, panels: list[RenderableType]):
+        self.panels = panels
+
+    def __rich_console__(self, console: Console, options: ConsoleOptions):
+        width = options.max_width
+        rows: list[list[RenderableType]] = []
+        used = 0
+        for panel in self.panels:
+            w = Measurement.get(console, options, panel).maximum
+            if rows and used + self.GAP + w <= width:
+                rows[-1].append(panel)
+                used += self.GAP + w
+            else:
+                rows.append([panel])
+                used = w
+        for row in rows:
+            grid = Table.grid(padding=(0, self.GAP, 0, 0))
+            for _ in row:
+                grid.add_column(vertical="top")
+            grid.add_row(*row)
+            yield grid
+
+
+def panels_renderable(result: PanelsResult) -> RenderableType:
+    """The panels left to right, wrapping to a new row when the terminal is narrow."""
+    return _PanelRows(
+        [
+            RichPanel(panel_body(p), title=Text(p.title), expand=False)
+            for p in result.panels
+        ]
+    )
+
+
+def render_result(result):
+    """Render a plugin result to the console."""
+    if isinstance(result, PanelsResult):
+        for warning in result.warnings:
+            err_console.print(warning, style="yellow", markup=False)
+        if not result.panels:
+            err_console.print("No panels.", markup=False)
+            return
+        console.print(panels_renderable(result))
+        console.print()
+    elif isinstance(result, TableResult):
+        for warning in result.warnings:
+            err_console.print(warning, style="yellow", markup=False)
+        if not result.rows:
+            err_console.print("[yellow]No results.[/yellow]\n")
+            return
+        console.print(result_renderable(result))
+        console.print()
     elif isinstance(result, TextResult):
-        console.print(result.text)
+        console.print(result_renderable(result))
     elif isinstance(result, PlotResult):
-        for line in result.lines:
-            console.print(line)
+        console.print(result_renderable(result))
         console.print()
 
 
@@ -562,6 +657,24 @@ def reload_session(state: Session) -> bool:
     return True
 
 
+def print_startup_summary(state: Session) -> None:
+    """Print the summary as the REPL starts, unless its config turns it off.
+
+    The builtin's result prints only when it has panels or warnings, so a log
+    with nothing to show opens without a `No panels.` line. A user plugin
+    named `summary` runs as typed.
+    """
+    entry = PLUGINS.get("summary")
+    if entry is None or not startup_enabled(state.log):
+        return
+    if entry["fn"] is not summary_report:
+        run_command(state, "summary", "")
+        return
+    result = summary_report(state.ctx)
+    if result.panels or result.warnings:
+        render_result(result)
+
+
 def has_terminal() -> bool:
     """Whether `add` can prompt: stdin is a terminal, or a prompt_toolkit input
     was supplied (tests pass a pipe). prompt_toolkit has no public check; its
@@ -641,6 +754,7 @@ def cli(ctx, file, command, args):
 
     state = Session(file=file, log=log, db=db, ctx=plugin_ctx)
     session = PromptSession(completer=build_completer(log))
+    print_startup_summary(state)
 
     console.print("Type 'help' for commands, 'exit' to quit\n")
 

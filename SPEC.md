@@ -40,7 +40,9 @@ What's built, what's open and what's next: [`STATUS.md`](STATUS.md).
 ## Plugins
 
 - **Every analysis feature is a plugin,** builtin or user. A plugin receives the parsed log and its database and
-  returns a table, text or a plot. A table may carry warnings, which print above it.
+  returns a table, text or a plot. A table may carry warnings, which print above it. A plugin may instead return
+  panels (`PanelsResult`): titled tables, texts or plots, each with an error in its place if it failed, which the
+  CLI lays out side by side. Panels don't nest.
 - **One file registers one plugin.** `@plugin "<file>.py"` loads it, relative to the `.ox` file that holds it.
 - **Plugins are configured from the log:** `@plugin "<name>" "<config>"`, or `@plugin "<file>.py" "<config>"` on the
   line that loads it. The config is a Python literal (it may span lines; inner strings use single quotes) that ox
@@ -56,6 +58,8 @@ What's built, what's open and what's next: [`STATUS.md`](STATUS.md).
 - **`ox FILE [COMMAND [ARGS]...]`.** With no command, `ox` opens the REPL. With one, it runs that command against
   the log, as typed at the `ox>` prompt, and exits. The REPL and the one-shot form share one dispatch, so a command
   behaves the same in both; `help`, `reload`, `exit` and `quit` exist only in the REPL.
+- **The REPL opens on the summary:** the `summary` builtin's panels, printed once after the load lines, as
+  configured in the log. `reload` and `add` don't reprint it; `summary` does.
 - **The log is always the first argument.** There is no default log and no user-level config file.
 - **Results go to stdout; everything else to stderr:** errors, warnings, `No results.`, load messages.
 - **Exit codes:** 0 the command ran, 1 it ran and failed (including `lint` finding an error), 2 the command line was
