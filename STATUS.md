@@ -3,7 +3,7 @@
 **Next:** `tui`, a full-screen interface for browsing sessions and the summary; intent written, on
 branch `tui`.
 
-Last checkpoint: 2, after time-windows, 2026-11-21, `70fa26c`.
+Last checkpoint: 3, after repl-summary, 2026-11-25, `acb4910`.
 
 ## Open
 

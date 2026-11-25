@@ -11,7 +11,7 @@ living doc and delete it here.
   as the existing ideas: `@template` blocks (`STATUS.md` Open: the grammar parses them, nothing
   processes them, and `format:` has no link to them) and `docs/drafts/future.md` "Protocol metadata"
   ("defined once for the named session"). Until then, `formats` recognizes a named protocol by name and
-  describes it in text. Related unit: `docs/work/format-vocabulary.md`.
+  describes it in text.
 
 - [ ] **#8 Publish the VSCode extension to Open VSX** (for VSCodium/Cursor users). It is on the VS Code
   Marketplace as `konnerhorton.ox-training-log`. Sign in to https://open-vsx.org with GitHub, sign
@@ -31,8 +31,8 @@ living doc and delete it here.
 - [ ] **#12 Snippets in the VSCode extension.** Already on the SPEC roadmap ("Snippets for common
   entry patterns"). Add `contributes.snippets` with session block, single-line entry, weigh-in,
   note, `@movement`, `@template`, `@include` and stored query, using `$CURRENT_YEAR-$CURRENT_MONTH-$CURRENT_DATE`
-  for dates. Ships as a version bump of the extension. Do this after LSP completions (SPEC roadmap)
-  so the snippets cover what completions don't.
+  for dates. Ships as a version bump of the extension. Do this after LSP completions for session templates
+  (SPEC roadmap), so the snippets cover what completions don't.
 
 - [ ] **#13 Install the micro plugin through ox.** A wheel can't run code at install time, so ship
   `editors/micro` as package data plus a command that copies it to `$MICRO_CONFIG_HOME/plug/ox/`
@@ -71,8 +71,8 @@ living doc and delete it here.
 - [ ] **#20 An `X` rating for planned sessions' sRPE.** A planned session (`completed: false`) can only carry an
   `srpe:` line with a numeric rating, which reads as a guess at effort. Writing `srpe: X PT1H` would plan the
   duration and leave the rating to fill in once the session is done. Needs the grammar, the parser (rating
-  `None`), lint, the LSP, both editor grammars and `add`. Since `srpe-load`, `srpe` ignores planned sessions and
-  warns about the `srpe:` lines on them. Trigger: planning sessions in the log becomes a regular habit.
+  `None`), lint, the LSP, both editor grammars and `add`. `srpe` ignores planned sessions and warns about the
+  `srpe:` lines on them. Trigger: planning sessions in the log becomes a regular habit.
 
 - [ ] **#21 Warnings on plots.** `PlotResult` carries no warnings, so `srpe -o plot` leaves planned sessions out
   without saying so, where every `srpe` table warns. Add `warnings` to `PlotResult` and print them above the
@@ -81,8 +81,8 @@ living doc and delete it here.
 - [ ] **#22 `progress` layout.** The `change` cell runs up to about 50 characters, so at a third of a terminal
   (70 columns) `rich` wraps it mid-value and cuts a long session name short (`lower-barbell-ad-…`). Options left
   open: separate `before` and `after` columns, the date inside the session cell, and a column with the previous
-  session's date. In the summary, the `progress -n 3` panel was 74 columns wide on the author's log and nothing
-  wrapped, so `repl-summary` left it as is. Trigger: use testing of `progress`.
+  session's date. In the summary, the `progress -n 3` panel is 74 columns wide on the author's log and nothing
+  wraps. Trigger: use testing of `progress`.
 
 - [ ] **#23 A default log, so `ox` works without naming the file.** Options: an `OX_FILE` environment variable
   (as hledger's `LEDGER_FILE`), or a user-level config file (`~/.config/ox/`). It needs a rule for telling the
