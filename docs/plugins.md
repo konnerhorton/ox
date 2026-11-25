@@ -87,6 +87,11 @@ Supports multiple scales — `stats` output shows per-scale breakdowns.
 
 Training load analysis from session RPE (sRPE). Computes arbitrary units (AU = rating × duration in minutes) from the `srpe:` line on each session.
 
+sRPE is one of the best-established ways to track training load over time, and it needs no device beyond a
+watch for the time. You rate the whole session's effort, usually on Foster's modified Borg scale (0–10) about 30
+minutes after it ends, and the rating times the duration gives a load you can compare across very different
+sessions: an easy 30-minute run rated 2 is 60 AU, a 10-minute AMRAP rated 8 is 80 AU.
+
 Weeks run Sunday to Saturday: a weekly row's date is its Sunday, and `monotony`, `strain` and `load` use the same
 weeks. Planned sessions (`completed: false`) don't count, since their rating is a guess; when the log has `srpe:`
 lines on planned sessions, every table warns and names their dates.

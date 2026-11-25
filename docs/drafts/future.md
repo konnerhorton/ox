@@ -6,52 +6,14 @@ Unilateral exercises should implicitly mean both sides when reps are stated.
 For example, `pistol-squat: 3x4` means I did 3 sets of 4 reps on _each_ leg.
 For now, this will be captured with the word 'unilateral' in a `tag` in the definition
 
-I'd also like a way to query these movements meaningfully, maybe a plugin to pull up exercises with certain tags.
-For now, `query` can be used to pull.
-
-Plugin features:
-
-- Show movements with specific tags
-- show most used movements
-- show least used
-- show movements that have not been done in a while, but were at one time popular
-
 ## Named sessions
 
-I'd like to be able to track progression within a session (and provide the tooling for that tracking).
-If I have a specific circuit, I want to see how my total volume or top weights have changed over time for that session.
-To do that, we need named sessions, which we have.
-And, some way to track exertion, which we can use [sRPE](#session-rate-of-perceived-exertion).
-It would also be good to be able to categorize sessions based on their specific protocol ([protocol metadata](#protocol-metadata)), like emom, tababta, amrap, etc.
-sRPE is now a first-class session field (`srpe: 5 PT45M`), and sessions have a free-text `format:` field as a first step toward protocol metadata.
-
-Eventually, I need to build a plugin that allows me to compare across a single named session.
-For a given alt-emom, I want to see how I have progressed over time, mainly based on total volume within the session and resultant srpe.
-
-## Session rate of perceived exertion
-
-The goals of ox include simplicity and self awareness.
-So, it is based around not using devices like heart rate monitors etc.
-All that you should need, if you need a device during your session at all, is a watch to keep the time.
-Perhaps the most well established method of tracking training load through time in the literature is the session rate of perceived exertion.
-With this tool, the individual rates their exertion over the session on some scale at some point after then session.
-The most typical scale is 0-10 (foster modified borg scale, where the borg scale was originally developed for RPE).
-And ratings are typically performed 30 minutes after the session.
-The rating and total duration are multiplied to get some value that then can be compared across sessions.
-
-For example:
-
-A light run might take 30 minutes and feel like a 2 (easy): $2 \times 30min = 60 AU$
-A 10-minute amrap crossfit session might by quick but feel like an 8 (two steps below maximal): $8 \times 10min = 80 AU$
-
-Using these arbitrary units, I can then track total volume over whatever time period I am interested in.
-Typically that will probably be weeks and months.
-
-This is first-class: `srpe: <rating> <duration> ["note"]` inside a session block, read by the `srpe` builtin.
+`progress` shows what changed in each session since the last one of the same name. Still open: how a named
+session's total volume and sRPE trend over many repeats (for a given alt-emom, progress across months).
 
 ## Cardio zones
 
-Similar to sRPE above, I'd like to track my cardio zones as well for specific runs (and maybe other modalities later on).
+Similar to sRPE (`srpe:`), I'd like to track my cardio zones as well for specific runs (and maybe other modalities later on).
 It would be the 1-5 system (don't know what it is call) but mostly using 2-5.
 Currently I have a `zone-2-run` movement, I could do that or have a note in the session, I'll stick with this for now.
 
