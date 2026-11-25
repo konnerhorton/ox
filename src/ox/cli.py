@@ -21,6 +21,7 @@ from prompt_toolkit.application import get_app_session
 from prompt_toolkit.key_binding import KeyBindings
 
 from ox.add import run_add
+from ox.builtins.summary import startup_enabled, summary_report
 from ox.parse import process_include_directive, process_plugin_directive, process_node
 from ox.data import (
     Diagnostic,
@@ -323,6 +324,9 @@ def show_help():
     )
     console.print("  [green]plugins[/green]            - List available plugins")
     console.print(
+        "  [green]summary[/green]            - Show the summary printed at startup"
+    )
+    console.print(
         "  [green]<plugin>[/green] [ARGS]    - Run a plugin by name (e.g. [green]volume -m squat[/green])"
     )
     console.print(
@@ -620,6 +624,24 @@ def reload_session(state: Session) -> bool:
     return True
 
 
+def print_startup_summary(state: Session) -> None:
+    """Print the summary as the REPL starts, unless its config turns it off.
+
+    The builtin's result prints only when it has panels or warnings, so a log
+    with nothing to show opens without a `No panels.` line. A user plugin
+    named `summary` runs as typed.
+    """
+    entry = PLUGINS.get("summary")
+    if entry is None or not startup_enabled(state.log):
+        return
+    if entry["fn"] is not summary_report:
+        run_command(state, "summary", "")
+        return
+    result = summary_report(state.ctx)
+    if result.panels or result.warnings:
+        render_result(result)
+
+
 def has_terminal() -> bool:
     """Whether `add` can prompt: stdin is a terminal, or a prompt_toolkit input
     was supplied (tests pass a pipe). prompt_toolkit has no public check; its
@@ -699,6 +721,7 @@ def cli(ctx, file, command, args):
 
     state = Session(file=file, log=log, db=db, ctx=plugin_ctx)
     session = PromptSession(completer=build_completer(log))
+    print_startup_summary(state)
 
     console.print("Type 'help' for commands, 'exit' to quit\n")
 

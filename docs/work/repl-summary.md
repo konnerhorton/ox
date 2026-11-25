@@ -296,8 +296,8 @@ All steps on Opus, in one session or split after step 3. Each step: `uv run pyte
      data half of AC 8 and AC 9 (a `mix` config leaving two movements unmatched; see `tests/test_mix.py` fixtures),
      AC 11 against `examples/advanced.ox` with `today=date(2025, 3, 1)`, and `summary` listed by `plugins`.
 4. **`repl-summary: print the summary when the REPL starts`** (Opus).
-   - `src/ox/cli.py`: after `print_load_summary` at startup, `if startup_enabled(log): run_command(state,
-     "summary", "")`, before the `Type 'help'` line; `reload` and `add`'s reload unchanged (Spec D8); `show_help`
+   - `src/ox/cli.py`: after `print_load_summary` at startup, `print_startup_summary(state)` (runs `summary` when
+     `startup_enabled(log)`), before the `Type 'help'` line; `reload` and `add`'s reload unchanged (Spec D8); `show_help`
      lists `summary`.
    - Tests (new `tests/test_summary_cli.py`, through `tests/repl_driver.py`): AC 1 (panel titles in order, no
      `mix`, panels before `Type 'help'`; stdout via `run(...).stdout` if click separates it, else order in the
@@ -332,3 +332,9 @@ All steps on Opus, in one session or split after step 3. Each step: `uv run pyte
 | 11 `today` | `test_summary.py` | 3 |
 | 12 no reprint | `test_summary_cli.py` | 4 |
 | 13 no regressions | full suite and ruff at every step | all |
+
+### Notes from the build
+- **Startup skips an empty summary** (step 4). `run_command(state, "summary", "")` would print `No panels.` at
+  startup on a log where every default panel is empty, such as a new log, which decision 20 meant to avoid.
+  `print_startup_summary` calls the builtin directly and prints only when it has panels or warnings. A user plugin
+  named `summary` still runs through `run_command`.
