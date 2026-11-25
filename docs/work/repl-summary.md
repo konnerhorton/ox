@@ -262,3 +262,73 @@ These settle the 2026-11-17 open questions, now that the panels' plugins are bui
     its plugin gives when run with the same `today` (and `weighin -o stats` as it gives without one).
 12. **No reprint:** `reload` and a successful `add` print the load lines and no panels.
 13. **No regressions:** existing commands and plugin output are unchanged; the full test suite and ruff pass.
+
+## Plan
+
+### Build steps
+All steps on Opus, in one session or split after step 3. Each step: `uv run pytest` and
+`uv run ruff check src/ tests/` green before its commit.
+
+1. **`cli: split render_result into result_renderable and printing`** (Opus). Refactor, no behavior change.
+   - `src/ox/cli.py`: `result_renderable(result, footer=True) -> RenderableType | None` builds the `rich` table
+     (with the `N row(s)` footer when `footer`), the text, or the plot lines (`Group` of `Text`); `render_result`
+     prints table warnings on `err_console`, `No results.` for an empty table, and otherwise prints the renderable.
+   - Tests: existing `tests/test_cli.py` and `tests/test_cli_oneshot.py` pass unchanged.
+2. **`repl-summary: add PanelsResult and lay it out in the CLI`** (Opus).
+   - `src/ox/plugins.py`: `Panel`, `PanelsResult` (Spec D1) and `has_data(result) -> bool` (Spec D5); module
+     docstring names the fourth type.
+   - `src/ox/cli.py`: `render_result` handles `PanelsResult`: its warnings on `err_console` (yellow), `No panels.`
+     on stderr when empty, else `Columns` of `rich.panel.Panel(..., title=..., expand=False)`. Panel body: the
+     error in red; `no data` dim; else `result_renderable(result, footer=False)` plus, for a table with warnings,
+     the dim yellow count line (Spec D6).
+   - Tests (new `tests/test_panels.py`, rendering a `PanelsResult` built by hand through a `Console` with a fixed
+     width): AC 10 (width 200 side by side, width 40 stacked, no `row(s)`), the `no data` body of AC 8, the
+     warning line of AC 9 (`1 warning ... it`, `2 warnings ... them`), an error body, AC 5's `No panels.`.
+3. **`repl-summary: add the summary builtin`** (Opus).
+   - `src/ox/builtins/summary.py` (new): `DEFAULT_PANELS`; `_read_config(config) -> (enabled, panels, is_default,
+     warnings)` (Spec D2–D3); `_run_panel(ctx, command, today) -> Panel` (Spec D4: `shlex`-style split as the REPL
+     does, `PLUGINS` lookup, the required-arg check and `parse_plugin_args` as in `ox.cli.run_plugin`, `today`
+     passed only when `inspect.signature(fn)` has it, Spec D10); `summary_report(ctx, today=None)` drops default
+     panels without data (Spec D5); `startup_enabled(log)`; `register()` with no params.
+   - `src/ox/plugins.py`: `summary` in `_load_builtins`.
+   - Tests (new `tests/test_summary.py`, calling the plugin function on logs in `tmp_path`, `load_plugins(log)`
+     first): AC 2, 3, 6, 7 (user plugin `boom.py` written in the fixture, as in `tests/test_cli_oneshot.py`), the
+     data half of AC 8 and AC 9 (a `mix` config leaving two movements unmatched; see `tests/test_mix.py` fixtures),
+     AC 11 against `examples/advanced.ox` with `today=date(2025, 3, 1)`, and `summary` listed by `plugins`.
+4. **`repl-summary: print the summary when the REPL starts`** (Opus).
+   - `src/ox/cli.py`: after `print_load_summary` at startup, `if startup_enabled(log): run_command(state,
+     "summary", "")`, before the `Type 'help'` line; `reload` and `add`'s reload unchanged (Spec D8); `show_help`
+     lists `summary`.
+   - Tests (new `tests/test_summary_cli.py`, through `tests/repl_driver.py`): AC 1 (panel titles in order, no
+     `mix`, panels before `Type 'help'`; stdout via `run(...).stdout` if click separates it, else order in the
+     output), AC 4 (startup quiet; `summary` at the prompt; `ox <file> summary` on stdout, exit 0), AC 5 startup
+     half, AC 7's "the prompt appears", AC 12 (`reload` and an `add` print no panel titles).
+5. **`repl-summary: document the summary, close out`** (Opus).
+   - `SPEC.md` "Plugins" (`PanelsResult`) and "CLI" (the REPL opens on the summary).
+   - `docs/plugins.md`: a `summary` section (config, defaults, empty and failing panels); `PanelsResult` under
+     "Writing a Plugin"; `summary` in "Configuring a Plugin" examples. `docs/cli-reference.md`: startup summary
+     under "Usage", a `summary` command section.
+   - `CHANGELOG.md` Unreleased; `docs/work/TODO.md` #26 (BJJ skills panel, trigger: a `skill:` plugin); TODO #22
+     closed or kept after looking at the real `progress` panel; `STATUS.md` (Done, clear In progress, Next:
+     `project-checkpoint`); `CLAUDE.md` conventions ("returns `TableResult`, `TextResult`, `PlotResult` or
+     `PanelsResult`").
+   - `tests/test_mix.py`: drop `'@plugin "summary"'` from the hypothetical list once the docs show it.
+   - Look at the startup output on `examples/advanced.ox` and the author's log at 80 and 160 columns before
+     committing.
+
+### Acceptance criteria → tests
+| AC | Test | Step |
+|---|---|---|
+| 1 startup | `test_summary_cli.py` | 4 |
+| 2 defaults without data | `test_summary.py` | 3 |
+| 3 configured panels | `test_summary.py` | 3 |
+| 4 disabled | `test_summary_cli.py` | 4 |
+| 5 no panels | `test_panels.py`, `test_summary_cli.py` | 2, 4 |
+| 6 bad config | `test_summary.py` | 3 |
+| 7 failing panels | `test_summary.py`, `test_summary_cli.py` | 3, 4 |
+| 8 empty configured panel | `test_summary.py`, `test_panels.py` | 3, 2 |
+| 9 table warnings | `test_summary.py`, `test_panels.py` | 3, 2 |
+| 10 layout | `test_panels.py` | 2 |
+| 11 `today` | `test_summary.py` | 3 |
+| 12 no reprint | `test_summary_cli.py` | 4 |
+| 13 no regressions | full suite and ruff at every step | all |

@@ -1,13 +1,14 @@
 # Status
 
-**Next:** `repl-summary`: write `## Plan`.
+**Next:** `repl-summary`: build step 1 of `## Plan`.
 
 Last checkpoint: 2, after time-windows, 2026-11-21, `70fa26c`.
 
 ## In progress
 
 - **`repl-summary`** (branch). Intent updated and `## Spec` rewritten (2026-11-24): `summary` builtin returning a
-  new `PanelsResult`, printed at REPL startup. Spec reviewed and accepted. Next step: `## Plan`.
+  new `PanelsResult`, printed at REPL startup. Spec accepted, `## Plan` committed (2026-11-25). Next step: build
+  step 1.
 - From `one-shot-cli`, to build on: `run_command(state, command, args) -> int` in `ox.cli` is the one dispatch for
   the REPL and `ox <file> <command>`; `run_plugin` turns any plugin exception into `error: <Type>: <message>`;
   `tests/repl_driver.py` drives the REPL through pipe input.
