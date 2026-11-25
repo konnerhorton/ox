@@ -222,8 +222,8 @@ These settle the 2026-11-17 open questions, now that the panels' plugins are bui
    (or `N warnings: ...`). Accepted in spec review: `mix` warns per unmatched movement, and printing every line
    would make the panel taller than its table.
 7. **Layout.** Each panel is a `rich.panel.Panel` with its title on the border, as wide as its content. Panels go
-   left to right in config order, laid out by `rich.columns.Columns`, which wraps to a new row when the terminal is
-   too narrow. Tables drop the `N row(s)` footer the REPL prints under them. Plots are allowed; none is a default.
+   left to right in config order, each row holding as many panels as fit at their own widths, wrapping to a new row
+   when the next doesn't fit. Tables drop the `N row(s)` footer the REPL prints under them. Plots are allowed; none is a default.
 8. **Startup.** After the load lines, the REPL runs `summary` (unless `startup_enabled` is false) and prints it on
    stdout, as any result. A `summary` replaced by a user plugin of the same name runs instead; `startup_enabled`
    still reads the config for `summary`. `reload`, and the reload after `add`, don't reprint it (decision 6).
@@ -278,7 +278,8 @@ All steps on Opus, in one session or split after step 3. Each step: `uv run pyte
    - `src/ox/plugins.py`: `Panel`, `PanelsResult` (Spec D1) and `has_data(result) -> bool` (Spec D5); module
      docstring names the fourth type.
    - `src/ox/cli.py`: `render_result` handles `PanelsResult`: its warnings on `err_console` (yellow), `No panels.`
-     on stderr when empty, else `Columns` of `rich.panel.Panel(..., title=..., expand=False)`. Panel body: the
+     on stderr when empty, else rows of `rich.panel.Panel(..., title=..., expand=False)`
+     packed to the terminal width (see Notes from the build). Panel body: the
      error in red; `no data` dim; else `result_renderable(result, footer=False)` plus, for a table with warnings,
      the dim yellow count line (Spec D6).
    - Tests (new `tests/test_panels.py`, rendering a `PanelsResult` built by hand through a `Console` with a fixed
@@ -338,3 +339,8 @@ All steps on Opus, in one session or split after step 3. Each step: `uv run pyte
   startup on a log where every default panel is empty, such as a new log, which decision 20 meant to avoid.
   `print_startup_summary` calls the builtin directly and prints only when it has panels or warnings. A user plugin
   named `summary` still runs through `run_command`.
+- **Panels are packed into rows, not laid out by `rich.columns.Columns`** (step 5, amends Spec D7's mechanism).
+  `Columns` aligns its items in a grid, so the widest panel sets every column's width: on the author's log at 160
+  columns, `movements -n 8` (95 wide) and `weighin -o stats` (91) kept all five panels stacked. `_PanelRows` in
+  `ox.cli` measures each panel and starts a new row when the next one doesn't fit; at 160 columns the author's log
+  shows two, two and one.

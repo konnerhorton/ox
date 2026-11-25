@@ -10,9 +10,9 @@ from importlib.metadata import version as _pkg_version
 import click
 from pathlib import Path
 from tree_sitter import Parser
-from rich.console import Console, Group, RenderableType
+from rich.console import Console, ConsoleOptions, Group, RenderableType
+from rich.measure import Measurement
 from rich import box
-from rich.columns import Columns
 from rich.panel import Panel as RichPanel
 from rich.table import Table
 from rich.text import Text
@@ -398,9 +398,42 @@ def panel_body(panel: Panel) -> RenderableType:
     return Group(body, Text(line, style="dim yellow"))
 
 
+class _PanelRows:
+    """Panels left to right, starting a new row when the next one doesn't fit.
+
+    Unlike `rich.columns.Columns`, which aligns its items in a grid (so the
+    widest panel sets every column's width), each row holds as many panels as
+    fit at their own widths.
+    """
+
+    GAP = 1
+
+    def __init__(self, panels: list[RenderableType]):
+        self.panels = panels
+
+    def __rich_console__(self, console: Console, options: ConsoleOptions):
+        width = options.max_width
+        rows: list[list[RenderableType]] = []
+        used = 0
+        for panel in self.panels:
+            w = Measurement.get(console, options, panel).maximum
+            if rows and used + self.GAP + w <= width:
+                rows[-1].append(panel)
+                used += self.GAP + w
+            else:
+                rows.append([panel])
+                used = w
+        for row in rows:
+            grid = Table.grid(padding=(0, self.GAP, 0, 0))
+            for _ in row:
+                grid.add_column(vertical="top")
+            grid.add_row(*row)
+            yield grid
+
+
 def panels_renderable(result: PanelsResult) -> RenderableType:
     """The panels left to right, wrapping to a new row when the terminal is narrow."""
-    return Columns(
+    return _PanelRows(
         [
             RichPanel(panel_body(p), title=Text(p.title), expand=False)
             for p in result.panels

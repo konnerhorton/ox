@@ -101,3 +101,17 @@ def test_has_data():
     assert not has_data(TableResult(["a"], []))
     assert not has_data(TextResult("  \n"))
     assert has_data(TextResult("x"))
+
+
+def test_rows_pack_panels_at_their_own_widths():
+    """Narrow, wide, wide, narrow at width 100: a grid would align the columns
+    at 60 + 60 and stack all four; rows fit two panels each."""
+    result = PanelsResult(
+        tuple(
+            Panel(f"p{i}", TextResult("x" * n)) for i, n in enumerate((14, 54, 54, 14))
+        )
+    )
+    text = _render(result, 100)
+    assert _title_line(text, "p0") == _title_line(text, "p1")
+    assert _title_line(text, "p2") == _title_line(text, "p3")
+    assert _title_line(text, "p1") < _title_line(text, "p2")
