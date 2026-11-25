@@ -12,6 +12,8 @@ from pathlib import Path
 from tree_sitter import Parser
 from rich.console import Console, Group, RenderableType
 from rich import box
+from rich.columns import Columns
+from rich.panel import Panel as RichPanel
 from rich.table import Table
 from rich.text import Text
 from prompt_toolkit import PromptSession
@@ -38,10 +40,13 @@ from ox.plugins import (
     LOAD_WARNINGS,
     PLUGINS,
     USER_PLUGINS,
+    Panel,
+    PanelsResult,
     PlotResult,
     PluginContext,
     TableResult,
     TextResult,
+    has_data,
     load_plugins,
 )
 from ox.sql_utils import parse_plugin_args, plugin_usage
@@ -373,9 +378,43 @@ def result_renderable(result, footer: bool = True) -> RenderableType | None:
     return None
 
 
+def panel_body(panel: Panel) -> RenderableType:
+    """What a panel shows: its error, `no data`, or its result without a footer."""
+    if panel.error is not None:
+        return Text(panel.error, style="red")
+    if not has_data(panel.result):
+        return Text("no data", style="dim")
+    body = result_renderable(panel.result, footer=False)
+    warnings = getattr(panel.result, "warnings", ())
+    if not warnings:
+        return body
+    n = len(warnings)
+    noun, it = ("warning", "it") if n == 1 else ("warnings", "them")
+    line = f"{n} {noun}: run '{panel.title}' to see {it}"
+    return Group(body, Text(line, style="dim yellow"))
+
+
+def panels_renderable(result: PanelsResult) -> RenderableType:
+    """The panels left to right, wrapping to a new row when the terminal is narrow."""
+    return Columns(
+        [
+            RichPanel(panel_body(p), title=Text(p.title), expand=False)
+            for p in result.panels
+        ]
+    )
+
+
 def render_result(result):
     """Render a plugin result to the console."""
-    if isinstance(result, TableResult):
+    if isinstance(result, PanelsResult):
+        for warning in result.warnings:
+            err_console.print(warning, style="yellow", markup=False)
+        if not result.panels:
+            err_console.print("No panels.", markup=False)
+            return
+        console.print(panels_renderable(result))
+        console.print()
+    elif isinstance(result, TableResult):
         for warning in result.warnings:
             err_console.print(warning, style="yellow", markup=False)
         if not result.rows:

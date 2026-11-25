@@ -3,7 +3,8 @@
 Plugins are Python modules that export a register() function returning
 one plugin descriptor (a dict), or a one-item list of it: a file registers
 one plugin. Each plugin receives a PluginContext
-and returns a TableResult, TextResult, or PlotResult.
+and returns a TableResult, TextResult, PlotResult, or PanelsResult (titled
+results of the first three, which the CLI lays out side by side).
 
 Discovery sources (loaded in order):
 1. Built-in plugins (volume, e1rm, weighin, wendler531, srpe, formats, movements)
@@ -56,6 +57,37 @@ class TextResult:
 @dataclass(frozen=True, slots=True)
 class PlotResult:
     lines: list[str]
+
+
+@dataclass(frozen=True, slots=True)
+class Panel:
+    """One titled result in a PanelsResult: a result or an error, never both.
+
+    A panel with neither has no data.
+    """
+
+    title: str
+    result: TableResult | TextResult | PlotResult | None = None
+    error: str | None = None  # one line, shown instead of a result
+
+
+@dataclass(frozen=True, slots=True)
+class PanelsResult:
+    """Titled results the CLI lays out side by side, and warnings to print above."""
+
+    panels: tuple[Panel, ...]
+    warnings: tuple[str, ...] = ()
+
+
+def has_data(result: TableResult | TextResult | PlotResult | None) -> bool:
+    """Whether a result has anything to show: table rows, non-blank text or plot lines."""
+    if isinstance(result, TableResult):
+        return bool(result.rows)
+    if isinstance(result, TextResult):
+        return bool(result.text.strip())
+    if isinstance(result, PlotResult):
+        return bool(result.lines)
+    return False
 
 
 def _load_module_from_path(path: Path) -> ModuleType | None:
