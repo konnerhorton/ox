@@ -324,5 +324,5 @@ PUBLISHED = [
 @pytest.mark.parametrize("path", PUBLISHED, ids=lambda p: p.name)
 def test_published_docs_name_only_shipped_plugins(path):
     text = path.read_text()
-    for hypothetical in ('@plugin "summary"', "sessions -n", "plugins/mix.py"):
+    for hypothetical in ("sessions -n", "plugins/mix.py"):
         assert hypothetical not in text

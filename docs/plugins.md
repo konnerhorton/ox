@@ -4,7 +4,7 @@ icon: material/puzzle-edit
 
 # Plugins
 
-Plugins extend ox with custom analysis and generation. Each plugin receives a `PluginContext` (with `db` and `log`) and returns a `TableResult`, `TextResult`, or `PlotResult`.
+Plugins extend ox with custom analysis and generation. Each plugin receives a `PluginContext` (with `db` and `log`) and returns a `TableResult`, `TextResult`, `PlotResult` or `PanelsResult`.
 
 ## Built-in Plugins
 
@@ -472,11 +472,75 @@ ox> progress
 13 row(s)
 ```
 
+### `summary`
+
+Where your training stands, at a glance: a few plugin commands' results in panels side by side. The REPL prints it
+when it opens; type `summary` to see it again.
+
+```
+ox> summary   # with 'panels': ['progress -n 2', 'movements -n 4'], on examples/advanced.ox
+╭────────────────────────── progress -n 2 ───────────────────────────╮ ╭─────────────────────────── movements -n 4 ────────────────────────────╮
+│                                                                    │ │                                                                       │
+│   date         session        movement       change                │ │   movement       days 4w   days 6m   last         since   usual gap   │
+│  ────────────────────────────────────────────────────────────────  │ │  ───────────────────────────────────────────────────────────────────  │
+│   2025-02-28   Upper Heavy    pullup         25lb 5x3 → 25lb 4x4   │ │   squat          0         0         2025-02-27   636     3           │
+│                               (srpe)         8 PT1H → 8 PT55M      │ │   pullup         0         0         2025-02-28   635     3.5         │
+│   2025-02-27   Lower Volume   burpee         added: BW 5x10        │ │   goblet-squat   0         0         2025-02-24   639     4           │
+│                               goblet-squat   dropped: 32kg 5x10    │ │   kb-oh-press    0         0         2025-02-28   635     4           │
+│                                                                    │ │                                                                       │
+╰────────────────────────────────────────────────────────────────────╯ ╰───────────────────────────────────────────────────────────────────────╯
+```
+
+Each panel is a plugin command, written as you'd type it at the prompt, and titled with it. With no config, the
+panels are:
+
+```
+srpe -o load
+progress -n 3
+movements -n 8
+mix
+weighin -o stats
+```
+
+A default panel with nothing to show is left out, so a log with no sRPE, no weigh-ins or no `mix` categories
+doesn't open on empty boxes. Choose your own panels, in order, with a config:
+
+```
+@plugin "summary" "{
+  'enabled': True,
+  'panels': [
+    'srpe -o load',
+    'progress -n 3',
+    'movements -m squat,bench-press,deadlift',
+  ],
+}"
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `True` | `False`: nothing at startup; `summary` still prints |
+| `panels` | the list above | Commands, one per panel. `[]`: nothing at startup, and `summary` prints `No panels.` |
+
+Any plugin can be a panel, your own included, except `summary` itself and a plugin that returns panels. REPL
+commands such as `query` aren't plugins, so they can't be panels.
+
+- **A panel you chose that has nothing to show** says `no data`.
+- **A panel that fails** shows its error in red in its place (`unknown plugin: bogus`, `Unknown flag: --nope`,
+  `error: RuntimeError: boom`), and the other panels and the REPL carry on.
+- **A table's warnings** are counted under it (`2 warnings: run 'mix' to see them`); run the command to read them.
+- **A bad config** (an unknown key, `enabled` that isn't `True` or `False`, an item in `panels` that isn't a
+  command) prints a warning starting `summary config:`, and that part falls back to its default. A config that
+  doesn't parse leaves `summary` unconfigured, so the default panels show.
+
+Panels go left to right and wrap to a new row when the next one doesn't fit the terminal. Tables in a panel drop the
+`N row(s)` line. `ox lift.ox summary` prints it from the shell, and `reload` and `add` don't reprint it.
+
 ## Loading Plugins
 
 Plugins come from two sources:
 
-1. **Built-ins** — shipped with ox (`volume`, `e1rm`, `weighin`, `wendler531`, `srpe`, `formats`, `movements`, `mix`)
+1. **Built-ins** — shipped with ox (`volume`, `e1rm`, `weighin`, `wendler531`, `srpe`, `formats`, `movements`, `mix`,
+   `progress`, `summary`)
 2. **`@plugin` directives** — Python files referenced from your `.ox` log
 
 To load a custom plugin, add an `@plugin` directive to your log file. A path ending in `.py` loads that file,
@@ -499,6 +563,7 @@ file:
 @plugin "mix" "{
   'categories': ['strength', 'conditioning', 'skill'],
 }"
+@plugin "summary" "{'panels': ['srpe -o load', 'progress -n 3']}"
 @plugin "plugins/my_plugin.py" "{'unit': 'kg'}"
 ```
 
@@ -538,8 +603,22 @@ Avoid naming a plugin the same as a built-in REPL command (`query`, `tables`, `r
 
 Export a `register()` function returning the plugin's descriptor, a dict. A file registers one plugin. (A list
 holding one descriptor also works; a file whose `register()` returns several isn't loaded, and the REPL says so.)
-Each plugin function receives a `PluginContext` as its first argument and returns a `TableResult`, `TextResult`, or `PlotResult`.
-A `TableResult` may carry `warnings`, a tuple of strings, each printed in yellow above the table.
+Each plugin function receives a `PluginContext` as its first argument and returns a `TableResult`, `TextResult`,
+`PlotResult` or `PanelsResult`. A `TableResult` may carry `warnings`, a tuple of strings, each printed in yellow above
+the table.
+
+A `PanelsResult` is several results side by side, as `summary` shows them. Each `Panel` has a title and either a
+`result` (a table, text or plot; not another `PanelsResult`) or a one-line `error`; a panel with neither shows
+`no data`. Its `warnings` print above the panels:
+
+```python
+from ox.plugins import Panel, PanelsResult
+
+return PanelsResult(
+    (Panel("squat", squat_table), Panel("bench", error="no bench sessions")),
+    warnings=("...",),
+)
+```
 
 ```python
 from ox.plugins import PluginContext, TableResult, TextResult, PlotResult

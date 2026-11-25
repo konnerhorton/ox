@@ -12,6 +12,9 @@ ox training.ox volume -m squat -s 8w   # run one command and exit
 ```
 
 With only a file, `ox` opens an interactive REPL. Parse errors are summarized on load — run `lint` for details.
+Then it prints the summary: a few panels side by side (load, recent sessions, movements, training mix, weigh-ins)
+showing where your training stands. Choose the panels, or turn it off, in your log; see
+[`summary`](plugins.md#summary).
 
 With a command after the file, `ox` runs it as if typed at the `ox>` prompt, prints its output and exits. Every
 command below works this way except `reload`, `help` and `exit`. The shell does the quoting:
@@ -47,6 +50,17 @@ ox> movements --by group
 
 Typing a plugin's name with no args, when it has a required flag, prints its usage; `<plugin> --help` always does.
 If a plugin fails, `ox` prints `error: <the error>` and the REPL carries on. See [Plugins](plugins.md) for details.
+
+### `summary`
+
+Print the summary again: the panels the REPL opens on, as your log configures them. It still prints when
+`'enabled': False` keeps it off at startup. `reload` and `add` don't reprint it.
+
+```
+ox> summary
+```
+
+From the shell, `ox training.ox summary` prints it on stdout and exits 0, even when a panel shows an error.
 
 ### `query SQL`
 

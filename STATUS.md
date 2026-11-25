@@ -1,19 +1,9 @@
 # Status
 
-**Next:** `repl-summary`: build step 1 of `## Plan`.
+**Next:** run `project-checkpoint` (the last one was before `movements`, `mix`, `srpe-load`, `progress`,
+`one-shot-cli` and `repl-summary`), then pick the next unit.
 
 Last checkpoint: 2, after time-windows, 2026-11-21, `70fa26c`.
-
-## In progress
-
-- **`repl-summary`** (branch). Intent updated and `## Spec` rewritten (2026-11-24): `summary` builtin returning a
-  new `PanelsResult`, printed at REPL startup. Spec accepted, `## Plan` committed (2026-11-25). Next step: build
-  step 1.
-- From `one-shot-cli`, to build on: `run_command(state, command, args) -> int` in `ox.cli` is the one dispatch for
-  the REPL and `ox <file> <command>`; `run_plugin` turns any plugin exception into `error: <Type>: <message>`;
-  `tests/repl_driver.py` drives the REPL through pipe input.
-- After this: run `project-checkpoint` (last one was before `movements`, `mix`, `srpe-load`, `progress` and
-  `one-shot-cli`).
 
 ## Open
 
@@ -34,13 +24,14 @@ Last checkpoint: 2, after time-windows, 2026-11-21, `70fa26c`.
   not counted), `wendler531`, `formats` (checks `format:` against its vocabulary), `movements` (training frequency,
   short-term against long-term, per movement or configured group), `mix` (days, sessions and sRPE load per
   configured category over a window), `progress` (what changed in each recent session since the last of its
-  name); table results may carry warnings; plots through `ox.plot`.
+  name), `summary` (other plugins' results as panels side by side); table results may carry warnings; a plugin may
+  return panels (`PanelsResult`); plots through `ox.plot`.
 - **Plugin config:** `@plugin "<name>" "<config>"` (or a config after a `.py` path), a Python literal read by
   `ctx.log.plugin_config(name)`; one plugin per file; lint, LSP and highlighting.
 - **Time windows:** `-s/--since` and `--until` on `volume`, `e1rm`, `srpe`, `weighin`, parsed by `time_window`
   in `ox.sql_utils` for user plugins too.
-- **CLI:** REPL with `add`, `plugins`, `query`, `tables`, `lint`, `reload`, plugins by name, and
-  context-aware tab completion (movement and session names); the same commands one-shot from the shell,
+- **CLI:** REPL that opens on the `summary` panels (configured in the log), with `add`, `plugins`, `query`,
+  `tables`, `lint`, `reload`, plugins by name, and context-aware tab completion (movement and session names); the same commands one-shot from the shell,
   `ox <file> <command> [args...]`, with results on stdout and exit codes (SPEC "CLI").
 - **Editors:** LSP (diagnostics, completion, folding); VSCode extension on the Marketplace
   (`konnerhorton.ox-training-log`); micro plugin, installed by hand.

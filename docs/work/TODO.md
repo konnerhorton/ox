@@ -81,7 +81,8 @@ living doc and delete it here.
 - [ ] **#22 `progress` layout.** The `change` cell runs up to about 50 characters, so at a third of a terminal
   (70 columns) `rich` wraps it mid-value and cuts a long session name short (`lower-barbell-ad-…`). Options left
   open: separate `before` and `after` columns, the date inside the session cell, and a column with the previous
-  session's date. Trigger: use testing of `progress`, or `repl-summary` laying out its recent-sessions panel.
+  session's date. In the summary, the `progress -n 3` panel was 74 columns wide on the author's log and nothing
+  wrapped, so `repl-summary` left it as is. Trigger: use testing of `progress`.
 
 - [ ] **#23 A default log, so `ox` works without naming the file.** Options: an `OX_FILE` environment variable
   (as hledger's `LEDGER_FILE`), or a user-level config file (`~/.config/ox/`). It needs a rule for telling the
@@ -93,3 +94,8 @@ living doc and delete it here.
 
 - [ ] **#25 Machine-readable output** (CSV, `--json`) from a one-shot command, instead of `rich` tables.
   Trigger: a script needs to parse a result.
+
+- [ ] **#26 A BJJ skills panel.** The summary's intent wanted the latest `skill:` entries with their notes, which
+  say more about skill work than a load number. No plugin lists them yet, and `summary` only arranges plugins that
+  exist. Note the `training` view drops movement entries with no sets, so the plugin must read `movements`.
+  Trigger: a plugin that lists `skill:` entries.

@@ -1,5 +1,12 @@
 # Unreleased
 
+- **The REPL opens on a summary of your log.** After loading, `ox lift.ox` prints a few panels side by side:
+  `srpe -o load`, `progress -n 3`, `movements -n 8`, `mix` and `weighin -o stats`, leaving out any with nothing to
+  show. Pick your own panels, any plugin command as you'd type it, or turn it off at startup, from the log:
+  `@plugin "summary" "{'panels': ['srpe -o load', 'movements -m squat,deadlift']}"`, or `'enabled': False`. Type
+  `summary` to see it again. A panel that fails shows its error in its place and the REPL still starts. See
+  "summary" in the plugin docs.
+- **Plugins can return panels** (`PanelsResult`): several titled results, laid out side by side.
 - **Run one command from the shell: `ox <file> <command> [args...]`.** Any command from the `ox>` prompt except
   `reload`, `help` and `exit` runs once, prints its output and exits: `ox lift.ox volume -m squat --since 8w`,
   `ox lift.ox query "SELECT ..."`, `ox lift.ox add`. The result goes to stdout and errors, warnings and

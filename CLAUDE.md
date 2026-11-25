@@ -108,7 +108,7 @@ training that happened.
 - Movement names are hyphenated lowercase (e.g. `kb-oh-press`, `bench-press`)
 - `to_ox()` methods serialize back to .ox format (round-trip support)
 - Tree-sitter nodes are processed in `parse.py`; data structures live in `data.py` — keep this separation
-- All analysis features are plugins (builtins or user-defined). Plugins receive `PluginContext(db, log)` and return `TableResult`, `TextResult`, or `PlotResult`
+- All analysis features are plugins (builtins or user-defined). Plugins receive `PluginContext(db, log)` and return `TableResult`, `TextResult`, `PlotResult` or `PanelsResult`
 - Plugin param `name`s are Python identifiers; the CLI flag is the name with `_` → `-` (`start_date` → `--start-date`, the only accepted spelling)
 - A plugin param named `movement` or `movements` gets movement-name completion in the REPL (`ox.completion`)
 - A plugin param named `session` gets completion of completed session names, inserted shell-quoted
