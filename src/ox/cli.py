@@ -560,6 +560,14 @@ def run_command(state: Session, command: str, args: str) -> int:
         return run_lint(state.log)
     if command == "add":
         return run_add_command(state, args)
+    if command == "tui":
+        err_console.print(
+            f"tui works only from the shell: ox {state.file} tui",
+            style="red",
+            markup=False,
+            soft_wrap=True,
+        )
+        return USAGE
     if command in PLUGINS:
         return run_plugin(state.ctx, command, args)
     err_console.print(f"Unknown command: {command}", style="red", markup=False)
@@ -626,6 +634,19 @@ def run_once(file: Path, command: str, args: tuple[str, ...]) -> int:
         state.db.close()
 
 
+def run_tui(file: Path, args: tuple[str, ...]) -> int:
+    """Open the full-screen interface on `file`; return its exit code."""
+    if args:
+        err_console.print("Usage: ox <file> tui", style="yellow", markup=False)
+        return USAGE
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        err_console.print("tui needs a terminal", style="red")
+        return FAILED
+    from ox.tui import run  # Textual is imported only when the TUI runs
+
+    return run(file)
+
+
 class _OxCommand(click.Command):
     """Shows the usage as `FILE [COMMAND [ARGS]...]`: ARGS only follow a COMMAND."""
 
@@ -659,10 +680,13 @@ def cli(ctx, file, command, args):
       tables [-h]       list tables and views (-h: with columns)
       plugins           list plugins
       add               add a session (prompts on the terminal)
+      tui               browse sessions and the summary full-screen
 
     Results print on stdout, everything else on stderr. Exit codes: 0 the
     command ran, 1 it failed, 2 the command line was wrong.
     """
+    if command is not None and command.lower() == "tui":
+        ctx.exit(run_tui(file, args))
     if command is not None:
         ctx.exit(run_once(file, command.lower(), args))
 
@@ -703,7 +727,11 @@ def cli(ctx, file, command, args):
                 code = run_command(state, command, args)
                 if command == "add" and code == OK and reload_session(state):
                     session.completer = build_completer(state.log)
-                elif command not in REPL_COMMANDS and command not in PLUGINS:
+                elif (
+                    command not in REPL_COMMANDS
+                    and command not in PLUGINS
+                    and command != "tui"
+                ):
                     console.print("Type 'help' for available commands")
 
         except KeyboardInterrupt:

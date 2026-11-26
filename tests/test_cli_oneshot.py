@@ -128,6 +128,7 @@ def test_stored_query(log_path):
         (["exit"], "exit works only in the REPL"),
         (["quit"], "quit works only in the REPL"),
         (["add", "now"], "Usage: add"),
+        (["tui", "extra"], "Usage: ox <file> tui"),
     ],
 )
 def test_usage_errors(log_path, argv, message):
@@ -276,6 +277,30 @@ def test_add_needs_a_terminal(log_path):
     assert result.exit_code == 1
     assert "add needs a terminal" in result.stderr
     assert log_path.read_bytes() == before
+
+
+# tui AC 13
+def test_tui_needs_a_terminal(log_path):
+    result = oneshot(log_path, "tui")
+    assert result.exit_code == 1
+    assert "tui needs a terminal" in result.stderr
+
+
+def test_tui_in_the_repl_dispatch(log_path):
+    from ox.cli import Session, load_log, run_command
+
+    log, db, ctx = load_log(log_path)
+    try:
+        code = run_command(Session(file=log_path, log=log, db=db, ctx=ctx), "tui", "")
+    finally:
+        db.close()
+    assert code == 2
+
+
+def test_tui_typed_at_the_repl(log_path):
+    out = drive(log_path, ["tui" + ENTER, "exit" + ENTER])
+    assert f"tui works only from the shell: ox {log_path} tui" in out
+    assert "Type 'help' for available commands" not in out
 
 
 # AC 12
