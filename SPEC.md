@@ -58,6 +58,11 @@ What's built, what's open and what's next: [`STATUS.md`](STATUS.md).
 - **`ox FILE [COMMAND [ARGS]...]`.** With no command, `ox` opens the REPL. With one, it runs that command against
   the log, as typed at the `ox>` prompt, and exits. The REPL and the one-shot form share one dispatch, so a command
   behaves the same in both; `help`, `reload`, `exit` and `quit` exist only in the REPL.
+- **Two interfaces in the end: the one-shot CLI and a full-screen TUI.** The TUI is for looking at the log (sessions
+  and the summary); the one-shot CLI runs commands, `add` included. The REPL stays the default for `ox FILE` until
+  the TUI has been used for a while, then it is retired.
+- **`ox FILE tui` opens the TUI.** It exists only in the one-shot form and needs a terminal. It reads the log and
+  never writes it: editing goes through `$EDITOR`, and the TUI reloads when the log or an include changes.
 - **The REPL opens on the summary:** the `summary` builtin's panels, printed once after the load lines, as
   configured in the log. `reload` and `add` don't reprint it; `summary` does.
 - **The log is always the first argument.** There is no default log and no user-level config file.

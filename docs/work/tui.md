@@ -109,3 +109,133 @@ Questions the spec has to settle:
   when `$EDITOR` is unset.
 - The reload timer's interval, and what the screen shows while a reload fails.
 - The acceptance criteria, as `run_test()` checks.
+
+## Spec
+
+### Changes
+- **SPEC "CLI":** the first bullet gains the end state: two interfaces, the one-shot CLI and the TUI, with the REPL
+  retired in a later unit. A new bullet for `tui`: one-shot only, needs a terminal, reads the log and never writes it.
+  Text in this commit.
+- **`src/ox/render.py` (new):** `result_renderable`, `panel_body`, `_PanelRows` and `panels_renderable` move here from
+  `cli.py` unchanged. `cli.py` imports them, so the REPL and the TUI render results the same way.
+- **`src/ox/builtins/progress.py`:** `_changes` and its helpers move to a public `session_changes(prev, cur)` that
+  `progress` and the TUI both call. `progress`'s output doesn't change.
+- **`src/ox/data.py`, `src/ox/parse.py`, `src/ox/cli.py` (`_parse_single_file`, `_load_recursive`, `parse_file`):**
+  - `TrainingSession` gains `file: Path | None` and `line: int | None`. Both are `None` by default and
+    `compare=False`, so equality, `to_ox()` and the sessions that `add` builds don't change.
+  - `TrainingLog` gains `files: tuple[Path, ...]`, the absolute path of every file read: the log first, then its
+    includes in load order.
+- **`src/ox/tui.py` (new):** the Textual app. `cli.py` imports it only when `tui` runs, so other commands don't pay
+  for importing Textual.
+- **`src/ox/cli.py`:** `tui` is a command, handled before `run_once`. Typed at the REPL prompt, it prints
+  `tui works only from the shell: ox <file> tui` and returns 2.
+- **`pyproject.toml`:** `textual` is added to `dependencies`, with a lower bound on a version that has `App.suspend()`
+  and `App.run_test()`. The plan picks the exact version.
+- **At close:** `docs/cli-reference.md` (a `tui` section), `CHANGELOG.md` Unreleased, `STATUS.md`.
+
+### Decisions
+1. **Every `TrainingSession` is in the list, single-line entries included.** They are sessions in the data model, and
+   leaving them out would hide training from a list meant for looking around the log. Each line shows the date, the
+   name or, with no name, the movement names joined by `, ` (dim), and `planned` (yellow) when `completed: false`.
+   Lines are cut to the list's width with `…`.
+2. **Newest first, by date.** Sessions on the same date show in reverse load order, so the one later in the file (or
+   in a later include) comes first. Planned sessions dated in the future therefore sit at the top.
+3. **The main pane follows the highlight, and `Esc` goes home.** The app opens on home with nothing highlighted. The
+   first `↓`/`j` (or `↑`/`k`) highlights the newest session. Each move shows the newly highlighted session, with no
+   `Enter` needed, as lazygit does. `Esc` clears the highlight and shows the panels again.
+4. **Keys:** `↑`/`k` and `↓`/`j` move, `Home`/`End` and `PgUp`/`PgDn` jump, `e` edits, `Esc` goes home, `q` quits.
+   `Tab` moves focus between the list and the main pane, and arrows scroll the main pane while it has focus. Textual's
+   `Footer` lists `e edit`, `esc home` and `q quit`. Movement keys aren't listed in the footer.
+5. **The detail pane:** a header line (the name, or `(no name)`, then the date, `planned` when it applies, and
+   `file:line` with the path relative to the log's directory), then the `to_ox()` text, then the changes.
+   - The previous session is the last completed session with the same name that sorts before this one, by date and
+     then load order. For a completed session that is the session `progress` compares against.
+   - A planned session is compared the same way, against the last completed one, so you see how the plan differs
+     from what was last done. No verdict either way.
+   - The changes are headed `Since <date>` and shown as a `movement | change` table from `session_changes`, with no
+     colour for which way a change went. Instead of a table, the pane says `No changes.`, `First session named
+     <name>.` or `No name, so nothing to compare.`
+6. **Home shows the `summary` plugin's result, as the `summary` command would.** The app runs the registered
+   `summary` with no arguments, so a user plugin named `summary` replaces it, as at the REPL. A `PanelsResult` shows
+   through `panels_renderable` with its warnings above it in yellow, and a result with no panels says `No panels.`.
+   Any other result type shows through `result_renderable`. If `summary` raises, the pane shows the error on one red
+   line. 🟡 The config's `'enabled': False` doesn't hide home in the TUI: it says only whether the REPL prints the
+   summary at startup. `retire-repl` decides what it means after that.
+7. **`e` runs `$VISUAL`, else `$EDITOR`, as `<editor words> +<line> <file>`.** The editor value is split with
+   `shlex`, so `EDITOR="code -w"` works as a command. The file and line are the highlighted session's (its `@session`
+   line, or the single-line entry's line). On home, `e` opens the log itself at line 1. The app suspends with
+   `App.suspend()`, runs the editor, and reloads as soon as it exits.
+   - 🟡 `+N` is the only form the app passes. vi, vim, nvim, nano, micro, emacs and kak take it. Editors that don't
+     (VS Code wants `-g file:line`) open the file but not the line. `docs/cli-reference.md` says so. A table of
+     per-editor forms waits until someone needs it.
+   - 🟡 With neither variable set, the status line says `set $EDITOR (or $VISUAL) to edit` and nothing runs. There is
+     no fallback to `vi`, because choosing an editor for the user is worse than asking them to set one.
+   - If the editor can't be started, the status line shows `couldn't run <editor>: <error>`. If it exits non-zero, the
+     status line says `<editor> exited with <code>`, and the app reloads anyway.
+8. **Reload polls `st_mtime_ns` once a second.** The app checks every path in `log.files`. A changed time, or a file
+   that has gone missing, reloads the log through `load_log`, the same path the REPL's `reload` takes. Each reload
+   records the new times, so the reload after `e` doesn't fire a second one on the next tick. 🟡 One second is quick
+   enough that an edit in another window shows up while you're still looking, and costs a few `stat` calls. An
+   include that was missing at load isn't watched, so creating it needs another change to the log, or `e`, before it
+   shows. The interval is an attribute of the app, so tests can set it.
+9. **Keeping the place across a reload.** If a session was highlighted, the highlight moves to the first session with
+   the same file, date and name. With none, it moves to the same position in the list, kept within the list's bounds.
+   If home was showing, home stays. The panels are recomputed on each reload.
+10. **The status line, one line above the footer, shows the most urgent of these:**
+    - after a failed reload: `reload failed: <error> (showing the log as of HH:MM:SS)` in red, until a reload
+      succeeds;
+    - a message from `e` (decision 7), until the next key;
+    - the log's parse errors: `<n> parse error(s): run 'ox <file> lint'` in yellow;
+    - otherwise nothing.
+
+    A log with parse errors still loads, as at the REPL, so parse errors don't count as a failed reload.
+11. **Starting:** `ox <file> tui` takes no arguments. Extra arguments print `Usage: ox <file> tui` and exit 2. Without
+    a terminal on stdin and stdout, it prints `tui needs a terminal` and exits 1. A log that fails to load at start
+    prints the error and exits 1 before the screen opens, since there's no earlier log to keep. Quitting exits 0.
+12. **Layout:** the sessions list on the left, 36 columns wide (🟡), and the main pane in the rest. Both have a border
+    and a title (`Sessions`, then `Summary` or the session's date and name). An empty log's list says `No sessions.`
+13. **`_session_name_index` stays as it is.** The sessions list needs sessions, not names, so it doesn't use the index.
+    `cli.py`'s private import of it goes away in `retire-repl`, along with `build_completer`. This drops the third
+    refactor `STATUS.md` names.
+
+### Acceptance criteria
+Unless one says otherwise, each is checked with `App.run_test()` against a log written to `tmp_path`. That log has a
+named session block, a second session of the same name with one changed movement, a planned session, a single-line
+entry and an `@include`d file holding one session. Tests that edit use a fake editor runner in place of `App.suspend()`,
+which the headless driver doesn't support.
+
+1. **List:** every session shows, one line each. Order is newest first, with same-date ties in reverse load order.
+   Unnamed sessions show their movement names, and planned ones show `planned`. The included file's session is there.
+2. **Home at start:** the main pane shows each configured panel's title, with nothing highlighted. A log whose
+   `summary` config names an unknown plugin shows that panel's one-line error, and the app keeps running.
+3. **Detail:** `↓` highlights the newest session and the pane shows its header, its `to_ox()` text, and `Since
+   <date>` with the changed movement's `before → after` row. A first session shows `First session named <name>.`, an
+   unchanged one `No changes.`, an unnamed one `No name, so nothing to compare.`, and a planned one its changes
+   against the last completed session of its name.
+4. **Home again:** `Esc` clears the highlight and shows the panels.
+5. **Edit command:** with `EDITOR="vim -u NONE"`, `e` on the included session runs
+   `["vim", "-u", "NONE", "+<line>", "<abs path of the include>"]`, where `<line>` is the session's `@session` line.
+   `$VISUAL` wins over `$EDITOR`. On home, `e` runs the editor on the log at `+1`.
+6. **No editor:** with neither variable set, `e` runs nothing and the status line says
+   `set $EDITOR (or $VISUAL) to edit`.
+7. **Reload after edit:** a fake editor that appends a session to the log makes that session appear in the list once
+   `e` returns. The next poll doesn't reload again: the load count goes up by exactly one.
+8. **Reload on change:** appending a session to the included file and bumping its mtime with `os.utime`, then calling
+   the app's poll method, makes the session appear without a key.
+9. **Failed reload:** making `load_log` raise on the next reload, then triggering one, keeps the old list and pane and
+   shows `reload failed: …`. Removing the fault and reloading again clears the message.
+10. **Place kept:** with a session highlighted, a reload that adds an older session keeps the highlight on the same
+    session. A reload from home stays on home.
+11. **Parse errors:** a log with a syntax error opens, and the status line shows `1 parse error(s): run 'ox <file>
+    lint'`.
+12. **Quit:** `q` exits the app with return code 0.
+13. **CLI (checked with click's `CliRunner`, not `run_test`):** `ox <file> tui extra` exits 2 with the usage line;
+    `ox <file> tui` without a terminal exits 1 with `tui needs a terminal`; `tui` typed in the REPL's dispatch returns
+    2 with `tui works only from the shell: ox <file> tui`.
+14. **Source locations (checked in `test_parse`):** parsed sessions carry their absolute file and 1-based first line,
+    including sessions from an include. `log.files` lists the log, then its includes. Two sessions differing only in
+    `file`/`line` compare equal.
+15. **No regressions:** `progress`'s and the REPL's output is unchanged. The existing `test_progress`,
+    `test_summary_cli` and `test_panels` pass without edits beyond imports.
+16. **Read-only:** after a session that moves, opens home, reloads and quits, with no editor run, the log's bytes and
+    mtime are unchanged.

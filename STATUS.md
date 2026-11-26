@@ -1,10 +1,9 @@
 # Status
 
-**Next:** `tui`, a full-screen interface for browsing sessions and the summary; intent written, on
-branch `tui`. Its plan should start with three refactors (from checkpoint 3): make `progress`'s `_changes` a public
-helper, for the session detail; move `result_renderable` out of `cli.py` into a rendering module, since the TUI uses
-it and `cli.py` loses the REPL later; make `completion._session_name_index`, which `cli.py` already imports, public
-or shared with the sessions list.
+**Next:** `tui`, a full-screen interface for browsing sessions and the summary; spec written, on
+branch `tui`. Its plan should start with two refactors (from checkpoint 3): make `progress`'s `_changes` a public
+helper, for the session detail; move `result_renderable` and the panel rendering out of `cli.py` into
+`ox.render`, since the TUI uses them and `cli.py` loses the REPL later.
 
 Last checkpoint: 3, after repl-summary, 2026-11-25, `acb4910`.
 
