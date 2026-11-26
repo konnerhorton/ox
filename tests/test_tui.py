@@ -12,7 +12,14 @@ from rich.console import Console
 
 from ox.cli import load_log
 from ox.plugins import load_plugins
-from ox.tui import OxApp, SessionItem, SessionList, ordered_sessions, session_label
+from ox.tui import (
+    OxApp,
+    SessionItem,
+    SessionList,
+    ordered_sessions,
+    previous_session,
+    session_label,
+)
 
 LOG = """\
 @plugin "summary" "{'panels': ['progress -n 3', 'nosuch -x']}"
@@ -170,3 +177,137 @@ def test_fixture_has_no_parse_errors(tui_log):
     log, db, _ = load_log(tui_log)
     db.close()
     assert log.diagnostics == ()
+
+
+def detail_at(app: OxApp, index: int) -> str:
+    """Set the highlight to `index` and return the pane's text."""
+    app.query_one(SessionList).index = index
+    return pane_text(app)
+
+
+# AC 3
+def test_down_shows_the_newest_session(tui_log):
+    async def body(app, pilot):
+        await pilot.press("down")
+        await pilot.pause()
+        assert app.query_one(SessionList).index == 0
+        assert app.query_one("#main").border_title == "2026-11-20 upper"
+        text = pane_text(app)
+        assert text.splitlines()[0] == "upper  2026-11-20  planned  log.ox:19"
+        assert "@session\ndate: 2026-11-20\nname: upper\ncompleted: false" in text
+        assert "Since 2026-11-08" in text
+        assert "pullup" in text and "BW 3x8 → BW 3x10" in text
+        assert "dip" not in text.split("Since")[1]
+
+    run_app(make_app(tui_log), body)
+
+
+@pytest.mark.parametrize("key", ["j", "k", "up"])
+def test_any_first_move_highlights_the_newest(tui_log, key):
+    async def body(app, pilot):
+        await pilot.press(key)
+        await pilot.pause()
+        assert app.query_one(SessionList).index == 0
+
+    run_app(make_app(tui_log), body)
+
+
+def test_detail_cases(tui_log):
+    async def body(app, pilot):
+        await pilot.press("j", "j")
+        await pilot.pause()
+        text = pane_text(app)
+        assert text.splitlines()[0] == "(no name)  2026-11-08  log.ox:17"
+        assert "No name, so nothing to compare." in text
+
+        await pilot.press("j")
+        await pilot.pause()
+        text = pane_text(app)
+        assert "Since 2026-11-01" in text
+        assert "BW 3x5 → BW 3x8" in text
+
+        await pilot.press("j")
+        await pilot.pause()
+        text = pane_text(app)
+        assert text.splitlines()[0] == "lower  2026-11-05  more.ox:3"
+        assert "First session named lower." in text
+
+        await pilot.press("end")
+        await pilot.pause()
+        assert app.query_one(SessionList).index == 4
+        assert "First session named upper." in pane_text(app)
+
+        await pilot.press("home")
+        await pilot.pause()
+        assert app.query_one(SessionList).index == 0
+
+    run_app(make_app(tui_log), body)
+
+
+def test_unchanged_session_says_no_changes(tmp_path):
+    path = tmp_path / "log.ox"
+    block = "@session\ndate: {}\nname: a\nsquat: 100kg 5x5\n@end\n\n"
+    path.write_text(block.format("2026-01-01") + block.format("2026-01-08"))
+
+    async def body(app, pilot):
+        await pilot.press("down")
+        await pilot.pause()
+        text = pane_text(app)
+        assert "Since 2026-01-01" in text
+        assert "No changes." in text
+
+    run_app(make_app(path), body)
+
+
+# AC 4
+def test_escape_goes_home(tui_log):
+    async def body(app, pilot):
+        await pilot.press("down", "down")
+        await pilot.pause()
+        assert app.selected is not None
+        await pilot.press("escape")
+        await pilot.pause()
+        assert app.query_one(SessionList).index is None
+        assert app.selected is None
+        assert app.query_one("#main").border_title == "Summary"
+        assert "progress -n 3" in pane_text(app)
+        await pilot.press("down")
+        await pilot.pause()
+        assert app.query_one(SessionList).index == 0
+
+    run_app(make_app(tui_log), body)
+
+
+def test_tab_moves_focus_to_the_main_pane(tui_log):
+    async def body(app, pilot):
+        assert app.focused is app.query_one(SessionList)
+        await pilot.press("tab")
+        assert app.focused is app.query_one("#main")
+
+    run_app(make_app(tui_log), body)
+
+
+def _sessions(text: str, tmp_path):
+    path = tmp_path / "log.ox"
+    path.write_text(text)
+    log, db, _ = load_log(path)
+    db.close()
+    return log
+
+
+def test_previous_session_date_ties_and_planned(tmp_path):
+    block = "@session\ndate: {}\nname: a\n{}squat: {}kg 5x5\n@end\n\n"
+    log = _sessions(
+        block.format("2026-01-01", "", 100)
+        + block.format("2026-01-08", "", 105)
+        + block.format("2026-01-08", "", 110)
+        + block.format("2026-01-09", "completed: false\n", 120)
+        + block.format("2026-01-10", "", 115),
+        tmp_path,
+    )
+    s = log.sessions
+    assert previous_session(log, s[0]) is None
+    assert previous_session(log, s[1]) is s[0]
+    assert previous_session(log, s[2]) is s[1]  # same date: load order
+    assert previous_session(log, s[3]) is s[2]  # planned: the last completed
+    assert previous_session(log, s[4]) is s[2]  # a planned one is skipped

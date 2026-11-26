@@ -5,6 +5,7 @@ The sessions list is on the left, newest first. The main pane shows the
 session. The app reads the log and never writes it.
 """
 
+import os
 import sqlite3
 from pathlib import Path
 
@@ -15,9 +16,10 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.widgets import Footer, Label, ListItem, ListView, Static
 
+from ox.builtins.progress import session_changes
 from ox.cli import err_console, load_log
 from ox.data import TrainingLog, TrainingSession
-from ox.plugins import PLUGINS, PanelsResult, PluginContext
+from ox.plugins import PLUGINS, PanelsResult, PluginContext, TableResult
 from ox.render import panels_renderable, result_renderable
 from ox.sql_utils import parse_plugin_args
 
@@ -45,6 +47,69 @@ def session_label(s: TrainingSession) -> Text:
         text.append(" ")
         text.append("planned", style="yellow")
     return text
+
+
+def previous_session(log: TrainingLog, s: TrainingSession) -> TrainingSession | None:
+    """The session `s` is compared against, or None.
+
+    The last completed session with `s`'s name that sorts before it, by date
+    and then load order. For a completed session that is the one `progress`
+    compares against; a planned one is compared the same way, against what was
+    last done. None for a session with no name.
+    """
+    if s.name is None:
+        return None
+    position = next(i for i, x in enumerate(log.sessions) if x is s)
+    before = [
+        (x.date, i, x)
+        for i, x in enumerate(log.sessions)
+        if x.completed and x.name == s.name and (x.date, i) < (s.date, position)
+    ]
+    return max(before, key=lambda t: (t[0], t[1]))[2] if before else None
+
+
+def _location(s: TrainingSession, root: Path) -> str | None:
+    if s.file is None:
+        return None
+    return f"{os.path.relpath(s.file, root)}:{s.line}"
+
+
+def detail_renderable(
+    log: TrainingLog, s: TrainingSession, root: Path
+) -> RenderableType:
+    """The detail pane: a header, the session as `to_ox()` writes it, then the
+    changes since the previous session of its name.
+
+    Args:
+        log: The loaded log, which `s` is one of
+        s: The session to show
+        root: The directory the header's `file:line` is relative to
+    """
+    header = Text()
+    header.append(s.name or "(no name)", style="bold")
+    header.append(f"  {s.date.isoformat()}")
+    if not s.completed:
+        header.append("  ")
+        header.append("planned", style="yellow")
+    if (where := _location(s, root)) is not None:
+        header.append(f"  {where}", style="dim")
+
+    parts: list[RenderableType] = [header, Text(""), Text(s.to_ox()), Text("")]
+    if s.name is None:
+        parts.append(Text("No name, so nothing to compare.", style="dim"))
+        return Group(*parts)
+    prev = previous_session(log, s)
+    if prev is None:
+        parts.append(Text(f"First session named {s.name}.", style="dim"))
+        return Group(*parts)
+    rows = session_changes(prev, s)
+    parts.append(Text(f"Since {prev.date.isoformat()}", style="bold"))
+    if rows == [("", "no changes")]:
+        parts.append(Text("No changes.", style="dim"))
+    else:
+        table = TableResult(columns=["movement", "change"], rows=rows)
+        parts.append(result_renderable(table, footer=False))
+    return Group(*parts)
 
 
 def home_renderable(ctx: PluginContext) -> RenderableType:
@@ -88,7 +153,38 @@ class SessionItem(ListItem):
 
 
 class SessionList(ListView):
-    """The sessions list."""
+    """The sessions list. With nothing highlighted, the first move in either
+    direction highlights the newest session."""
+
+    BINDINGS = [
+        Binding("k", "cursor_up", show=False),
+        Binding("j", "cursor_down", show=False),
+        Binding("home", "first", show=False),
+        Binding("end", "last", show=False),
+        Binding("pageup", "page(-1)", show=False),
+        Binding("pagedown", "page(1)", show=False),
+    ]
+
+    def action_cursor_up(self) -> None:
+        if self.index is None:
+            self.action_cursor_down()
+        else:
+            super().action_cursor_up()
+
+    def action_first(self) -> None:
+        if len(self):
+            self.index = 0
+
+    def action_last(self) -> None:
+        if len(self):
+            self.index = len(self) - 1
+
+    def action_page(self, direction: int) -> None:
+        if not len(self):
+            return
+        step = max(1, self.scrollable_content_region.height - 1)
+        start = 0 if self.index is None else self.index
+        self.index = min(len(self) - 1, max(0, start + direction * step))
 
 
 class OxApp(App):
@@ -130,6 +226,7 @@ class OxApp(App):
     }}
     """
     BINDINGS = [
+        Binding("escape", "home", "home"),
         Binding("q", "quit_app", "quit"),
     ]
 
@@ -143,6 +240,9 @@ class OxApp(App):
         super().__init__()
         self.file = file
         self.ox_log, self.db, self.ctx = log, db, ctx
+        self.root = file.resolve().parent
+        self.home = home_renderable(ctx)
+        self.selected: TrainingSession | None = None
 
     def compose(self) -> ComposeResult:
         with Horizontal():
@@ -166,8 +266,33 @@ class OxApp(App):
 
     def show_home(self) -> None:
         """Show the summary panels in the main pane."""
-        self.query_one("#pane", Static).update(home_renderable(self.ctx))
-        self.query_one("#main").border_title = "Summary"
+        self.selected = None
+        self.query_one("#pane", Static).update(self.home)
+        main = self.query_one("#main", VerticalScroll)
+        main.border_title = "Summary"
+        main.scroll_home(animate=False)
+
+    def show_session(self, s: TrainingSession) -> None:
+        """Show one session's detail in the main pane."""
+        self.selected = s
+        pane = self.query_one("#pane", Static)
+        pane.update(detail_renderable(self.ox_log, s, self.root))
+        main = self.query_one("#main", VerticalScroll)
+        main.border_title = f"{s.date.isoformat()} {s.name or '(no name)'}"
+        main.scroll_home(animate=False)
+
+    def on_list_view_highlighted(self, event: ListView.Highlighted) -> None:
+        if isinstance(event.item, SessionItem):
+            self.show_session(event.item.session)
+        else:
+            self.show_home()
+
+    def action_home(self) -> None:
+        sessions = self.query_one(SessionList)
+        if sessions.index is None:
+            self.show_home()
+        else:
+            sessions.index = None  # the Highlighted(None) message shows home
 
     def action_quit_app(self) -> None:
         self.exit(return_code=0)
