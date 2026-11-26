@@ -239,3 +239,118 @@ which the headless driver doesn't support.
     `test_summary_cli` and `test_panels` pass without edits beyond imports.
 16. **Read-only:** after a session that moves, opens home, reloads and quits, with no editor run, the log's bytes and
     mtime are unchanged.
+
+## Plan
+
+Seven build commits, each with `uv run pytest` and `uv run ruff check src/ tests/` green. Steps 1–3 are refactors and
+data changes that the TUI needs, with no visible change (Sonnet, one session). Steps 4–7 build the TUI (Opus, a new
+session). AC numbers refer to `## Spec`'s acceptance criteria.
+
+Facts for the build:
+- **Textual is 8.2.8** (PyPI, 2026-06-30). Pin `textual>=8.2,<9`.
+- **No async test plugin.** `App.run_test()` is async, and the dev group has no `pytest-asyncio`. The TUI tests stay
+  sync and call `asyncio.run()` on an async helper, so the plan adds no dev dependency.
+- **The headless driver can't suspend.** `App.suspend()` raises `SuspendNotSupported` there. The app runs the editor
+  through one method, `run_editor(argv) -> int`, which wraps `self.suspend()` and `subprocess.run`. Tests replace that
+  method with a fake.
+- **Other callers of `process_node`:** `add.py:37` calls it too, so its new `file` argument defaults to `None`.
+
+### 1. `tui: move result rendering into ox.render` (Sonnet)
+- `src/ox/render.py` (new): `result_renderable`, `panel_body`, `_PanelRows`, `panels_renderable` and their imports,
+  moved from `src/ox/cli.py:360-441` unchanged.
+- `src/ox/cli.py`: imports them from `ox.render`. `render_result` stays, since it prints to the console.
+- `tests/test_panels.py`: imports `panels_renderable` from `ox.render`.
+- Tests: the existing suite, unchanged otherwise (AC 15).
+
+### 2. `tui: make progress's change rows a public helper` (Sonnet)
+- `src/ox/builtins/progress.py`: `_changes` is renamed to `session_changes`, and its docstring says the TUI uses it
+  too. `_sets`, `_notation` and `_srpe` stay private helpers in the same module.
+- Tests: `tests/test_progress.py` passes unchanged (AC 15). One direct test of `session_changes` covers a changed,
+  an added and a dropped movement, and the `no changes` row.
+
+### 3. `tui: record each session's source file and line` (Sonnet)
+- `src/ox/data.py`: `TrainingSession` gains `file: Path | None = field(default=None, compare=False)` and
+  `line: int | None = field(default=None, compare=False)`, documented in the docstring. `TrainingLog` gains
+  `files: tuple[Path, ...] = ()`.
+- `src/ox/parse.py`: `process_node(node, file=None)` passes `file` to `process_singleline_entry` and
+  `process_session_block`. They set `file` and `line=node.start_point[0] + 1`, the pattern
+  `process_plugin_directive` already uses.
+- `src/ox/cli.py`: `_parse_single_file` passes `abs_path`. `_load_recursive` also returns the files it read, the log
+  first and then includes in load order (missing and circular includes aren't added). `parse_file` sets
+  `TrainingLog.files`.
+- Tests: `tests/test_parse.py` checks that a block session and a single-line entry carry their file and 1-based
+  line, and that two sessions differing only in `file` and `line` compare equal. `tests/test_integration.py` (the
+  include tests) checks that an included session carries the include's path and that `log.files` lists the log, then
+  the include (AC 14).
+
+### 4. `tui: add ox <file> tui with the sessions list and home` (Opus)
+- `pyproject.toml`: adds `textual>=8.2,<9` to `dependencies`, then `uv lock`.
+- `src/ox/tui.py` (new):
+  - `OxApp(App)` takes the file and the loaded `(log, db, ctx)`, with the layout in decision 12 and a `ListView` of
+    sessions ordered and labelled as in decisions 1 and 2. The list helpers are pure functions, so tests can reach
+    them without the app: `ordered_sessions(log)` and `session_label(s)`.
+  - Home is a `VerticalScroll` holding a `Static`. It shows the registered `summary`'s result, run the way
+    `run_plugin` does but returning the result instead of printing it (decision 6). The rendering comes from
+    `ox.render`.
+  - Bindings: `q` quits and `Tab` moves focus. The `Footer` goes in now, and a status-line `Static` sits above it,
+    empty for now.
+  - `run(file) -> int` loads the log and runs the app.
+- `src/ox/cli.py`, in `cli()` before `run_once`, handles `command == "tui"`: extra arguments print the usage and exit
+  2; without a terminal (`sys.stdin.isatty() and sys.stdout.isatty()`) it prints `tui needs a terminal` and exits 1;
+  a load error exits 1. `ox.tui` is imported only here. `run_command` handles `tui` with the "works only from the
+  shell" message and returns `USAGE`, and the REPL loop doesn't print its `Type 'help'` hint after it. The click
+  docstring lists `tui`.
+- `tests/test_tui.py` (new): a `tui_log(tmp_path)` fixture with the log the spec describes (two sessions of one name
+  with one movement changed, a planned session, a single-line entry, an include holding one session, a `summary`
+  config with an unknown plugin's panel). The sync tests wrap `asyncio.run(...)` around `run_test()`.
+- Tests: AC 1 (list order and labels, through the `ListView`'s items), AC 2 (panel titles and the unknown plugin's
+  error on home), AC 12 (`q`, then `app.return_code == 0`), AC 13 (in `tests/test_cli_oneshot.py` with
+  `CliRunner`).
+
+### 5. `tui: show the highlighted session's detail` (Opus)
+- `src/ox/tui.py`:
+  - The list starts with no highlight. The first move highlights the newest session (decision 3), and
+    `on_list_view_highlighted` swaps the main pane to the detail. `Esc` clears the highlight and shows home.
+  - `previous_session(log, s)` finds the session to compare against (decision 5), and `detail_renderable(log, s,
+    root)` builds the pane from it: header, `to_ox()` text, then `Since <date>` with a table from
+    `progress.session_changes` through `result_renderable(..., footer=False)`, or one of the three sentences.
+  - The pane title changes between `Summary` and `<date> <name>`. Bindings for `j`/`k`, `Home`/`End`, `PgUp`/`PgDn`.
+- Tests: AC 3 (each case: changed, first, no changes, unnamed, planned) and AC 4. `previous_session` gets unit tests
+  for date ties and planned sessions.
+
+### 6. `tui: reload when the log or an include changes` (Opus)
+- `src/ox/tui.py`:
+  - `poll_interval = 1.0`, with `set_interval` started in `on_mount`. `check_for_changes()` compares `st_mtime_ns`
+    for each path in `log.files` against the times recorded at the last load. A missing file counts as a change.
+  - `reload()` calls `load_log`, then closes the old db. On an exception it keeps everything and sets the red status
+    (decision 10). On success it records the new times, rebuilds the list, keeps the place (decision 9) and
+    recomputes home.
+  - The status line shows the reload failure, else the parse-error count, else nothing.
+- Tests: AC 8 (append to the include, `os.utime`, call `check_for_changes()`), AC 9 (monkeypatch `ox.tui.load_log`
+  to raise, then restore it), AC 10, AC 11, AC 16 (bytes and `st_mtime_ns` unchanged after moves, home, a reload and
+  `q`).
+
+### 7. `tui: open $EDITOR at the highlighted session` (Opus)
+- `src/ox/tui.py`:
+  - `editor_command(env, file, line) -> list[str] | None` is a pure function that applies `$VISUAL` then `$EDITOR`,
+    `shlex.split` and `+<line>`.
+  - The `e` binding builds the command from the highlighted session (or the log at line 1 on home) and calls
+    `run_editor`. It sets the status messages in decision 7 for a missing editor, an `OSError` and a non-zero exit,
+    then calls `reload()`. A transient message clears on the next key.
+- Tests: AC 5 (a fake `run_editor` records argv; `editor_command` gets unit tests for `$VISUAL` winning and a
+  multi-word editor), AC 6, AC 7 (a fake editor that appends a session, with a reload counter that goes up by one
+  after a following `check_for_changes()`).
+- Close-out:
+  - `docs/cli-reference.md`: a `tui` section with its keys, the `+N` editor note and reloading.
+  - `CHANGELOG.md` Unreleased: `ox <file> tui`.
+  - `STATUS.md`: `tui` under Done, and Next set to `retire-repl`, to start once the TUI has been used for a while.
+  - `CLAUDE.md`: `tui.py` and `render.py` in the project structure. A convention that TUI tests replace `run_editor`
+    because the headless driver can't suspend, and wrap `run_test()` in `asyncio.run`.
+  - `docs/work/TODO.md`: anything this unit deferred with a trigger: per-editor line forms, watching missing
+    includes, what `'enabled'` means after `retire-repl`.
+  - Check whether a checkpoint is due (the last one was 3, one unit back).
+
+### Verification
+After step 7, run `uv run pytest` and `uv run ruff check src/ tests/`. Then open `uv run ox examples/advanced.ox tui`
+in a real terminal and look at the result: the list, home panels at a normal and a narrow width, a session's detail,
+`e` with `$EDITOR=micro`, and an edit made in another window that shows up within a second.
