@@ -46,11 +46,14 @@ def _srpe(s: TrainingSession) -> str | None:
     return f"{s.srpe_rating} {format_iso_duration(s.srpe_duration)}"
 
 
-def _changes(prev: TrainingSession, cur: TrainingSession) -> list[tuple[str, str]]:
+def session_changes(
+    prev: TrainingSession, cur: TrainingSession
+) -> list[tuple[str, str]]:
     """The `(movement, change)` rows from `prev` to `cur`.
 
     Changed and added movements in `cur`'s order, then dropped ones in `prev`'s
-    order, then sRPE; `[("", "no changes")]` when nothing changed.
+    order, then sRPE; `[("", "no changes")]` when nothing changed. `progress`
+    builds its rows from it, and the TUI's session detail shows it.
     """
     queues: dict[str, deque[Movement]] = defaultdict(deque)
     for m in prev.movements:
@@ -135,7 +138,7 @@ def progress_report(
 
     rows = []
     for prev, cur in pairs:
-        changes = _changes(prev, cur) if prev else [("", "first session")]
+        changes = session_changes(prev, cur) if prev else [("", "first session")]
         for i, (movement, change) in enumerate(changes):
             first = i == 0
             rows.append(
