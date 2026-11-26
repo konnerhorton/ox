@@ -7,6 +7,7 @@ session. The app reads the log and never writes it.
 
 import os
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 
 from rich.console import Group, RenderableType
@@ -230,6 +231,9 @@ class OxApp(App):
         Binding("q", "quit_app", "quit"),
     ]
 
+    poll_interval = 1.0
+    """Seconds between checks of the log's files for changes."""
+
     def __init__(
         self,
         file: Path,
@@ -243,6 +247,10 @@ class OxApp(App):
         self.root = file.resolve().parent
         self.home = home_renderable(ctx)
         self.selected: TrainingSession | None = None
+        self.load_count = 0
+        self.reload_error: str | None = None
+        self.loaded_at = datetime.now()
+        self.mtimes = file_times(log.files)
 
     def compose(self) -> ComposeResult:
         with Horizontal():
@@ -262,7 +270,69 @@ class OxApp(App):
 
     def on_mount(self) -> None:
         self.show_home()
+        self.update_status()
         self.query_one(SessionList).focus()
+        self.set_interval(self.poll_interval, self.check_for_changes)
+
+    async def check_for_changes(self) -> None:
+        """Reload if a file the log was read from changed or went missing."""
+        if file_times(self.mtimes) != self.mtimes:
+            await self.reload()
+
+    async def reload(self) -> None:
+        """Load the log again, keeping the place in the list.
+
+        On an error the last good log stays on screen and the status line
+        says why. The times are recorded either way, so a failed reload isn't
+        retried until a file changes again.
+        """
+        self.load_count += 1
+        try:
+            log, db, ctx = load_log(self.file)
+        except Exception as e:
+            self.mtimes = file_times(self.mtimes)
+            self.reload_error = str(e) or type(e).__name__
+            self.update_status()
+            return
+        self.db.close()
+        self.ox_log, self.db, self.ctx = log, db, ctx
+        self.mtimes = file_times(log.files)
+        self.reload_error = None
+        self.loaded_at = datetime.now()
+        self.home = home_renderable(ctx)
+
+        sessions = self.query_one(SessionList)
+        old, old_index = self.selected, sessions.index
+        ordered = ordered_sessions(log)
+        await sessions.clear()
+        await sessions.extend(SessionItem(s) for s in ordered)
+        self.query_one("#empty").display = not ordered
+        if old is None or not ordered:
+            self.show_home()
+        else:
+            key = (old.file, old.date, old.name)
+            sessions.index = next(
+                (i for i, s in enumerate(ordered) if (s.file, s.date, s.name) == key),
+                min(old_index or 0, len(ordered) - 1),
+            )
+        self.update_status()
+
+    def status_text(self) -> Text:
+        """The most urgent message for the status line, or an empty line."""
+        if self.reload_error is not None:
+            at = self.loaded_at.strftime("%H:%M:%S")
+            return Text(
+                f"reload failed: {self.reload_error} (showing the log as of {at})",
+                style="red",
+            )
+        if n := len(self.ox_log.diagnostics):
+            return Text(
+                f"{n} parse error(s): run 'ox {self.file} lint'", style="yellow"
+            )
+        return Text("")
+
+    def update_status(self) -> None:
+        self.query_one("#status", Static).update(self.status_text())
 
     def show_home(self) -> None:
         """Show the summary panels in the main pane."""
@@ -299,6 +369,17 @@ class OxApp(App):
 
     def on_unmount(self) -> None:
         self.db.close()
+
+
+def file_times(paths) -> dict[Path, int | None]:
+    """Each path's `st_mtime_ns`, or None for a file that's missing."""
+    times = {}
+    for path in paths:
+        try:
+            times[path] = path.stat().st_mtime_ns
+        except OSError:
+            times[path] = None
+    return times
 
 
 def run(file: Path) -> int:

@@ -5,6 +5,7 @@ test wraps an async body in `asyncio.run`.
 """
 
 import asyncio
+import os
 from pathlib import Path
 
 import pytest
@@ -82,7 +83,21 @@ def tui_log(tmp_path) -> Path:
 
 def make_app(path: Path) -> OxApp:
     log, db, ctx = load_log(path)
-    return OxApp(path, log, db, ctx)
+    app = OxApp(path, log, db, ctx)
+    app.poll_interval = 3600  # tests call check_for_changes() themselves
+    return app
+
+
+def append(path: Path, text: str) -> None:
+    """Append to `path` and move its mtime on, so a poll sees the change."""
+    st = path.stat()
+    with path.open("a") as f:
+        f.write(text)
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+
+
+def status(app: OxApp) -> str:
+    return app.query_one("#status").content.plain
 
 
 def run_app(app: OxApp, body, size=(120, 40)):
@@ -311,3 +326,141 @@ def test_previous_session_date_ties_and_planned(tmp_path):
     assert previous_session(log, s[2]) is s[1]  # same date: load order
     assert previous_session(log, s[3]) is s[2]  # planned: the last completed
     assert previous_session(log, s[4]) is s[2]  # a planned one is skipped
+
+
+# AC 8
+def test_change_to_an_include_reloads(tui_log):
+    async def body(app, pilot):
+        assert app.load_count == 0
+        await app.check_for_changes()
+        assert app.load_count == 0
+        append(tui_log.parent / "more.ox", "\n2026-11-15 T bench-press: 80kg 5x5\n")
+        await app.check_for_changes()
+        await pilot.pause()
+        assert app.load_count == 1
+        labels = [i.label.plain for i in list_items(app)]
+        assert "2026-11-15 bench-press" in labels
+        await app.check_for_changes()
+        assert app.load_count == 1
+
+    run_app(make_app(tui_log), body)
+
+
+def test_a_file_gone_missing_reloads(tui_log):
+    async def body(app, pilot):
+        (tui_log.parent / "more.ox").unlink()
+        await app.check_for_changes()
+        await pilot.pause()
+        assert app.load_count == 1
+        assert len(list_items(app)) == 4
+
+    run_app(make_app(tui_log), body)
+
+
+# AC 9
+def test_failed_reload_keeps_the_last_good_log(tui_log, monkeypatch):
+    import ox.tui
+
+    async def body(app, pilot):
+        await pilot.press("down")
+        await pilot.pause()
+        before = pane_text(app)
+
+        def boom(file):
+            raise OSError("disk on fire")
+
+        monkeypatch.setattr(ox.tui, "load_log", boom)
+        await app.reload()
+        await pilot.pause()
+        assert status(app).startswith(
+            "reload failed: disk on fire (showing the log as of "
+        )
+        assert len(list_items(app)) == 5
+        assert pane_text(app) == before
+        assert app.query_one(SessionList).index == 0
+
+        monkeypatch.setattr(ox.tui, "load_log", load_log)
+        await app.reload()
+        await pilot.pause()
+        assert status(app) == ""
+
+    run_app(make_app(tui_log), body)
+
+
+# AC 10
+def test_reload_keeps_the_highlighted_session(tui_log):
+    async def body(app, pilot):
+        await pilot.press("down", "down", "down")
+        await pilot.pause()
+        assert app.selected.date.isoformat() == "2026-11-08"
+        assert app.selected.name == "upper"
+
+        append(tui_log, "\n2026-10-01 T row: 50kg 3x10\n")
+        await app.check_for_changes()
+        await pilot.pause()
+        assert app.selected.name == "upper"
+        assert app.selected.date.isoformat() == "2026-11-08"
+        assert app.query_one(SessionList).index == 2
+
+        append(tui_log, "\n2026-11-25 T row: 50kg 3x10\n")
+        await app.check_for_changes()
+        await pilot.pause()
+        assert app.selected.name == "upper"
+        assert app.query_one(SessionList).index == 3
+        assert app.query_one("#main").border_title == "2026-11-08 upper"
+
+    run_app(make_app(tui_log), body)
+
+
+def test_reload_falls_back_to_the_same_position(tui_log):
+    async def body(app, pilot):
+        await pilot.press("end")
+        await pilot.pause()
+        tui_log.write_text(LOG.replace("date: 2026-11-01", "date: 2026-11-02"))
+        os.utime(tui_log, ns=(0, tui_log.stat().st_mtime_ns + 1_000_000_000))
+        await app.check_for_changes()
+        await pilot.pause()
+        assert app.query_one(SessionList).index == 4
+        assert app.selected.date.isoformat() == "2026-11-02"
+
+    run_app(make_app(tui_log), body)
+
+
+def test_reload_from_home_stays_home(tui_log):
+    async def body(app, pilot):
+        append(tui_log, "\n2026-11-25 T row: 50kg 3x10\n")
+        await app.check_for_changes()
+        await pilot.pause()
+        assert app.query_one(SessionList).index is None
+        assert app.selected is None
+        assert "progress -n 3" in pane_text(app)
+
+    run_app(make_app(tui_log), body)
+
+
+# AC 11
+def test_parse_errors_in_the_status_line(tmp_path):
+    path = tmp_path / "log.ox"
+    path.write_text("2026-01-01 T squat: 100kg 5x5\nthis is not ox\n")
+
+    async def body(app, pilot):
+        assert status(app) == f"1 parse error(s): run 'ox {path} lint'"
+        assert len(list_items(app)) == 1
+
+    run_app(make_app(path), body)
+
+
+# AC 16
+def test_read_only(tui_log):
+    files = [tui_log, tui_log.parent / "more.ox"]
+    before = [(f.read_bytes(), f.stat().st_mtime_ns) for f in files]
+    app = make_app(tui_log)
+
+    async def body(app, pilot):
+        await pilot.press("down", "j", "end", "escape", "tab", "down")
+        await app.reload()
+        await pilot.pause()
+        await pilot.press("q")
+
+    run_app(app, body)
+    assert [(f.read_bytes(), f.stat().st_mtime_ns) for f in files] == before
