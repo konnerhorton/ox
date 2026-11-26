@@ -115,7 +115,7 @@ def _parse_single_file(
         if child.type == "plugin_directive":
             plugin_directives.append(process_plugin_directive(child, file_path))
             continue
-        result = process_node(child)
+        result = process_node(child, file_path)
         if isinstance(result, TrainingSession):
             entries.append(result)
         elif isinstance(result, Note):
@@ -144,11 +144,12 @@ def _load_recursive(
     file_path: Path,
     parser: Parser,
     visited: set[Path],
-) -> tuple[list, list, list, list, list, list, list]:
+) -> tuple[list, list, list, list, list, list, list, list]:
     """Recursively load a file and its includes with cycle detection.
 
     Returns:
-        Tuple of (sessions, notes, queries, weigh_ins, diagnostics, plugin_directives, movement_definitions)
+        Tuple of (sessions, notes, queries, weigh_ins, diagnostics, plugin_directives, movement_definitions, files)
+        where files are the absolute paths read, this one first, then its includes in load order
     """
     abs_path = file_path.resolve()
 
@@ -161,7 +162,7 @@ def _load_recursive(
             message=f"Circular include detected: {file_path}",
             severity="warning",
         )
-        return [], [], [], [], [diag], [], []
+        return [], [], [], [], [diag], [], [], []
 
     visited.add(abs_path)
 
@@ -174,7 +175,7 @@ def _load_recursive(
             message=f"Included file not found: {file_path}",
             severity="warning",
         )
-        return [], [], [], [], [diag], [], []
+        return [], [], [], [], [diag], [], [], []
 
     (
         entries,
@@ -186,6 +187,7 @@ def _load_recursive(
         plugin_directives,
         movement_definitions,
     ) = _parse_single_file(abs_path, parser)
+    files = [abs_path]
 
     for inc_path in include_paths:
         resolved = (abs_path.parent / inc_path).resolve()
@@ -197,6 +199,7 @@ def _load_recursive(
             inc_diagnostics,
             inc_plugins,
             inc_defs,
+            inc_files,
         ) = _load_recursive(Path(resolved), parser, visited)
         entries.extend(inc_entries)
         notes.extend(inc_notes)
@@ -205,6 +208,7 @@ def _load_recursive(
         diagnostics.extend(inc_diagnostics)
         plugin_directives.extend(inc_plugins)
         movement_definitions.extend(inc_defs)
+        files.extend(inc_files)
 
     return (
         entries,
@@ -214,6 +218,7 @@ def _load_recursive(
         diagnostics,
         plugin_directives,
         movement_definitions,
+        files,
     )
 
 
@@ -238,6 +243,7 @@ def parse_file(file_path: Path) -> TrainingLog:
         diagnostics,
         plugin_directives,
         movement_definitions,
+        files,
     ) = _load_recursive(file_path, parser, visited=set())
 
     return TrainingLog(
@@ -248,6 +254,7 @@ def parse_file(file_path: Path) -> TrainingLog:
         tuple(weigh_ins),
         tuple(plugin_directives),
         tuple(movement_definitions),
+        files=tuple(files),
     )
 
 

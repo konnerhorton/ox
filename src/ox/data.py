@@ -325,6 +325,11 @@ class TrainingSession(Entry):
         srpe_rating: Session RPE, 1-10 perceived exertion for the whole session
         srpe_duration: Wall-clock length of the session
         srpe_note: Freeform comment on the session's exertion
+        file: Absolute path of the file the session was parsed from (an
+            `@include`d file for an included session), or None for a session
+            built in code. Not compared, so equality ignores where it came from
+        line: 1-based line the session starts on in `file` (its `@session`
+            line, or the single-line entry's line), or None. Not compared
 
     Raises:
         ValueError: If only one of ``srpe_rating`` and ``srpe_duration`` is given, or if
@@ -339,6 +344,8 @@ class TrainingSession(Entry):
     srpe_rating: Optional[int] = None
     srpe_duration: Optional[timedelta] = None
     srpe_note: Optional[str] = None
+    file: Optional[Path] = field(default=None, compare=False)
+    line: Optional[int] = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         if (self.srpe_rating is None) != (self.srpe_duration is None):
@@ -437,6 +444,8 @@ class TrainingLog:
     Attributes:
         sessions: Tuple of TrainingSession objects
         diagnostics: Tuple of parse diagnostics (errors/warnings)
+        files: Absolute path of every file read: the log first, then its
+            includes in load order (missing and circular includes left out)
     """
 
     # TODO: Add attributes to docstring and improve description
@@ -448,6 +457,7 @@ class TrainingLog:
     plugin_directives: tuple[PluginDirective, ...] = field(default_factory=tuple)
     movement_definitions: tuple[MovementDefinition, ...] = field(default_factory=tuple)
     plugin_configs: dict[str, object] = field(default_factory=dict)
+    files: tuple[Path, ...] = ()
 
     def plugin_config(self, name: str) -> object | None:
         """The parsed config the log gives plugin `name`, or None if it gives none.
