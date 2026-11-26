@@ -354,3 +354,16 @@ Facts for the build:
 After step 7, run `uv run pytest` and `uv run ruff check src/ tests/`. Then open `uv run ox examples/advanced.ox tui`
 in a real terminal and look at the result: the list, home panels at a normal and a narrow width, a session's detail,
 `e` with `$EDITOR=micro`, and an edit made in another window that shows up within a second.
+
+### Notes from the build
+- **A failed reload records the files' times too,** so it isn't retried every second until a file changes again.
+  Decision 8 said only that each reload records them.
+- **`OxApp` keeps the log as `ox_log`:** `App.log` is Textual's logger and has no setter.
+- **`ListView` moves to the last item on `↑` with nothing highlighted;** `SessionList` overrides it so either first
+  move highlights the newest (decision 3). `Home`/`End`/`PgUp`/`PgDn` scroll a `ListView` without moving the
+  highlight, so `SessionList` binds them to move it.
+- **Textual's command palette is off** (`ENABLE_COMMAND_PALETTE = False`), or the footer also lists `^p palette`.
+- **The status line and the REPL hint print the real file,** `run 'ox <path> lint'` and `ox <path> tui`, where the
+  spec wrote `<file>`. The usage line stays `Usage: ox <file> tui`.
+- **A `$EDITOR` whose quoting doesn't parse** shows `couldn't read $VISUAL or $EDITOR: <error>` and runs nothing.
+- **Single-line entries hold one movement,** so the test fixture's entry is `2026-11-08 T squat: 100kg 5x5`.

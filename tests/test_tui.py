@@ -15,6 +15,7 @@ from ox.cli import load_log
 from ox.plugins import load_plugins
 from ox.tui import (
     OxApp,
+    editor_command,
     SessionItem,
     SessionList,
     ordered_sessions,
@@ -464,3 +465,139 @@ def test_read_only(tui_log):
 
     run_app(app, body)
     assert [(f.read_bytes(), f.stat().st_mtime_ns) for f in files] == before
+
+
+class FakeEditor:
+    """Stands in for `OxApp.run_editor`: records each argv, runs `action`."""
+
+    def __init__(self, code: int = 0, action=None):
+        self.calls: list[list[str]] = []
+        self.code, self.action = code, action
+
+    def __call__(self, argv: list[str]) -> int:
+        self.calls.append(argv)
+        if self.action is not None:
+            self.action()
+        return self.code
+
+
+def editor_app(path: Path, monkeypatch, fake: FakeEditor, **env) -> OxApp:
+    for var in ("VISUAL", "EDITOR"):
+        monkeypatch.delenv(var, raising=False)
+    for var, value in env.items():
+        monkeypatch.setenv(var, value)
+    app = make_app(path)
+    app.run_editor = fake
+    return app
+
+
+# AC 5
+def test_editor_command():
+    f = Path("/x/log.ox")
+    assert editor_command({}, f, 3) is None
+    assert editor_command({"EDITOR": ""}, f, 3) is None
+    assert editor_command({"EDITOR": "vi"}, f, 3) == ["vi", "+3", "/x/log.ox"]
+    assert editor_command({"EDITOR": "code -w"}, f, 3) == [
+        "code",
+        "-w",
+        "+3",
+        "/x/log.ox",
+    ]
+    assert editor_command({"EDITOR": "vi", "VISUAL": "nvim"}, f, 1)[0] == "nvim"
+    with pytest.raises(ValueError):
+        editor_command({"EDITOR": "vi 'x"}, f, 1)
+
+
+def test_e_opens_the_included_session(tui_log, monkeypatch):
+    fake = FakeEditor()
+    app = editor_app(tui_log, monkeypatch, fake, EDITOR="vim -u NONE")
+
+    async def body(app, pilot):
+        await pilot.press("down", "down", "down", "down")
+        await pilot.pause()
+        assert app.selected.name == "lower"
+        await pilot.press("e")
+        await pilot.pause()
+        include = str((tui_log.parent / "more.ox").resolve())
+        assert fake.calls == [["vim", "-u", "NONE", "+3", include]]
+
+    run_app(app, body)
+
+
+def test_visual_wins_and_home_opens_the_log(tui_log, monkeypatch):
+    fake = FakeEditor()
+    app = editor_app(tui_log, monkeypatch, fake, EDITOR="vi", VISUAL="nano")
+
+    async def body(app, pilot):
+        await pilot.press("e")
+        await pilot.pause()
+        assert fake.calls == [["nano", "+1", str(tui_log.resolve())]]
+
+    run_app(app, body)
+
+
+# AC 6
+def test_no_editor(tui_log, monkeypatch):
+    fake = FakeEditor()
+    app = editor_app(tui_log, monkeypatch, fake)
+
+    async def body(app, pilot):
+        await pilot.press("e")
+        await pilot.pause()
+        assert fake.calls == []
+        assert status(app) == "set $EDITOR (or $VISUAL) to edit"
+        await pilot.press("down")
+        await pilot.pause()
+        assert status(app) == ""
+
+    run_app(app, body)
+
+
+def test_editor_fails_to_start_or_exits_non_zero(tui_log, monkeypatch):
+    def missing(argv):
+        raise FileNotFoundError(2, "No such file or directory")
+
+    app = editor_app(tui_log, monkeypatch, FakeEditor(), EDITOR="nosuch-editor")
+    app.run_editor = missing
+
+    async def body(app, pilot):
+        await pilot.press("e")
+        await pilot.pause()
+        assert status(app).startswith("couldn't run nosuch-editor: ")
+        assert app.load_count == 0
+
+    run_app(app, body)
+
+    app = editor_app(tui_log, monkeypatch, FakeEditor(code=3), EDITOR="vi")
+
+    async def body(app, pilot):
+        await pilot.press("e")
+        await pilot.pause()
+        assert status(app) == "vi exited with 3"
+        assert app.load_count == 1
+
+    run_app(app, body)
+
+
+# AC 7
+def test_reload_after_edit(tui_log, monkeypatch):
+    fake = FakeEditor(action=lambda: append(tui_log, "\n2026-11-25 T row: 50kg 3x10\n"))
+    app = editor_app(tui_log, monkeypatch, fake, EDITOR="vi")
+
+    async def body(app, pilot):
+        await pilot.press("e")
+        await pilot.pause()
+        assert app.load_count == 1
+        assert list_items(app)[0].label.plain == "2026-11-25 row"
+        await app.check_for_changes()
+        assert app.load_count == 1
+
+    run_app(app, body)
+
+
+def test_footer_lists_the_keys(tui_log):
+    async def body(app, pilot):
+        keys = [(k.key_display, k.description) for k in app.query("FooterKey")]
+        assert keys == [("e", "edit"), ("esc", "home"), ("q", "quit")]
+
+    run_app(make_app(tui_log), body)

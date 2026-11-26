@@ -1,9 +1,7 @@
 # Status
 
-**Next:** `tui`, a full-screen interface for browsing sessions and the summary; plan written, on branch `tui`;
-build step 1 next (Sonnet). The plan starts with two refactors (from checkpoint 3): make `progress`'s `_changes` a
-public helper, for the session detail; move `result_renderable` and the panel rendering out of `cli.py` into
-`ox.render`, since the TUI uses them and `cli.py` loses the REPL later.
+**Next:** `retire-repl`: `ox <file>` opens the TUI when there's a terminal, the REPL code goes, SPEC "CLI" updated.
+Start it once the TUI has been used for a while.
 
 Last checkpoint: 3, after repl-summary, 2026-11-25, `acb4910`.
 
@@ -36,6 +34,9 @@ Last checkpoint: 3, after repl-summary, 2026-11-25, `acb4910`.
   `tables`, `lint`, `reload`, plugins by name, and context-aware tab completion (movement and session names); the
   same commands one-shot from the shell, `ox <file> <command> [args...]`, with results on stdout and exit codes
   (SPEC "CLI").
+- **TUI:** `ox <file> tui`, beside the REPL: a sessions list, the summary panels as home, a session's detail with
+  what changed since the last of its name, `e` to open `$VISUAL`/`$EDITOR` at the session, and reload when the log
+  or an include changes. Read-only.
 - **Editors:** LSP (diagnostics, completion, folding); VSCode extension on the Marketplace
   (`konnerhorton.ox-training-log`); micro plugin, installed by hand.
 - **Distribution:** on PyPI as `ox-train` (v0.6.1); a `v*` tag releases through

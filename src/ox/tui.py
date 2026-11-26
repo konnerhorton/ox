@@ -6,12 +6,15 @@ session. The app reads the log and never writes it.
 """
 
 import os
+import shlex
 import sqlite3
+import subprocess
 from datetime import datetime
 from pathlib import Path
 
 from rich.console import Group, RenderableType
 from rich.text import Text
+from textual import events
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
@@ -192,6 +195,7 @@ class OxApp(App):
     """The TUI on one loaded log."""
 
     TITLE = "ox"
+    ENABLE_COMMAND_PALETTE = False
     CSS = f"""
     #sessions-box {{
         width: {LIST_WIDTH};
@@ -227,6 +231,7 @@ class OxApp(App):
     }}
     """
     BINDINGS = [
+        Binding("e", "edit", "edit"),
         Binding("escape", "home", "home"),
         Binding("q", "quit_app", "quit"),
     ]
@@ -249,6 +254,7 @@ class OxApp(App):
         self.selected: TrainingSession | None = None
         self.load_count = 0
         self.reload_error: str | None = None
+        self.message: str | None = None
         self.loaded_at = datetime.now()
         self.mtimes = file_times(log.files)
 
@@ -317,6 +323,48 @@ class OxApp(App):
             )
         self.update_status()
 
+    async def on_event(self, event: events.Event) -> None:
+        if isinstance(event, events.Key) and self.message is not None:
+            self.message = None  # a message from `e` lasts until the next key
+            self.update_status()
+        await super().on_event(event)
+
+    async def action_edit(self) -> None:
+        """Open $VISUAL or $EDITOR at the highlighted session (home: the log
+        at line 1), then reload."""
+        if self.selected is not None and self.selected.file is not None:
+            file, line = self.selected.file, self.selected.line or 1
+        else:
+            file, line = self.file.resolve(), 1
+        try:
+            argv = editor_command(os.environ, file, line)
+        except ValueError as e:
+            self.message = f"couldn't read $VISUAL or $EDITOR: {e}"
+            self.update_status()
+            return
+        if argv is None:
+            self.message = "set $EDITOR (or $VISUAL) to edit"
+            self.update_status()
+            return
+        try:
+            code = self.run_editor(argv)
+        except OSError as e:
+            self.message = f"couldn't run {argv[0]}: {e}"
+            self.update_status()
+            return
+        if code != 0:
+            self.message = f"{argv[0]} exited with {code}"
+        await self.reload()
+        self.update_status()
+
+    def run_editor(self, argv: list[str]) -> int:
+        """Give the terminal to the editor until it exits; return its exit code.
+
+        Tests replace this method: the headless driver can't suspend.
+        """
+        with self.suspend():
+            return subprocess.run(argv).returncode
+
     def status_text(self) -> Text:
         """The most urgent message for the status line, or an empty line."""
         if self.reload_error is not None:
@@ -325,6 +373,8 @@ class OxApp(App):
                 f"reload failed: {self.reload_error} (showing the log as of {at})",
                 style="red",
             )
+        if self.message is not None:
+            return Text(self.message)
         if n := len(self.ox_log.diagnostics):
             return Text(
                 f"{n} parse error(s): run 'ox {self.file} lint'", style="yellow"
@@ -369,6 +419,22 @@ class OxApp(App):
 
     def on_unmount(self) -> None:
         self.db.close()
+
+
+def editor_command(env, file: Path, line: int) -> list[str] | None:
+    """The command that opens `file` at `line`: `$VISUAL`, else `$EDITOR`, split
+    as a shell would, then `+<line> <file>`. None when neither is set.
+
+    `+N` is the only line form passed; editors that don't take it (VS Code
+    wants `-g file:line`) open the file but not the line.
+
+    Raises:
+        ValueError: The variable's quoting doesn't parse
+    """
+    value = env.get("VISUAL") or env.get("EDITOR")
+    if not value or not (words := shlex.split(value)):
+        return None
+    return [*words, f"+{line}", str(file)]
 
 
 def file_times(paths) -> dict[Path, int | None]:

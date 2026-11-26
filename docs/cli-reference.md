@@ -9,6 +9,7 @@ icon: material/console
 ```bash
 ox training.ox                         # open the REPL
 ox training.ox volume -m squat -s 8w   # run one command and exit
+ox training.ox tui                     # browse sessions and the summary full-screen
 ```
 
 With only a file, `ox` opens an interactive REPL. Parse errors are summarized on load — run `lint` for details.
@@ -155,6 +156,38 @@ Line 57, col 0: sRPE line is `srpe: <whole-number rating> <duration> ["note"]`, 
 ```
 
 Anything else is reported as `Syntax error`. The LSP shows the same messages in your editor.
+
+### `tui`
+
+```bash
+ox training.ox tui
+```
+
+A full-screen interface for looking around the log. The sessions list is on the left, newest first: one line each
+with the date and the name (or, for a session with no name, its movements), and `planned` for a planned session.
+The main pane shows the summary's panels until you move into the list, then the highlighted session: its text as
+the log would hold it, where it is (`file:line`), and what changed since the last completed session with the same
+name. A planned session is compared with the last one you did.
+
+| Key | Action |
+|---|---|
+| `↓`/`j`, `↑`/`k` | Move through the sessions (the first move highlights the newest) |
+| `Home`/`End`, `PgUp`/`PgDn` | Jump through the list |
+| `Esc` | Back to the summary |
+| `Tab` | Switch between the list and the main pane; arrows then scroll the pane |
+| `e` | Edit the highlighted session in your editor (on the summary: the log, at the top) |
+| `q` | Quit |
+
+The TUI never writes the log. `e` runs `$VISUAL`, or else `$EDITOR`, as `<editor> +<line> <file>`, which vi, vim,
+nvim, nano, micro, emacs and kak open at the session's line. Editors that take the line another way (VS Code wants
+`-g file:line`) open the file at the top. With neither variable set, `e` asks you to set one. When the editor exits,
+the TUI reloads.
+
+It also reloads within a second when the log or a file it includes changes, so an edit in another window or an
+`ox training.ox add` in another terminal shows up without a key. If a reload fails, the last good log stays on
+screen and the line above the footer says why. A newly created include isn't noticed until the log itself changes.
+
+`tui` needs a terminal and takes no arguments. It works only from the shell, not at the `ox>` prompt.
 
 ### `reload`
 

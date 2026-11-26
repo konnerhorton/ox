@@ -34,6 +34,9 @@ Status and what's next: `STATUS.md`.
   so put longer alternatives (progressive weights) first.
 - `PLUGINS` is a global registry and some tests clear it: a test that looks up a builtin calls `load_plugins()`
   first rather than relying on an earlier load.
+- TUI tests (`tests/test_tui.py`) are sync and wrap `App.run_test()` in `asyncio.run` (no async test plugin).
+  Textual's headless driver can't suspend, so tests that press `e` replace `OxApp.run_editor` with a fake. On
+  `App`, `log` is Textual's logger: the app keeps the training log as `ox_log`.
 - The REPL reads nothing from piped stdin ("Input is not a terminal"). To run a command from a script, use
   `ox <file> <command> [args...]`: results on stdout, the rest on stderr, exit codes in SPEC "CLI".
 
@@ -57,6 +60,8 @@ src/ox/
                   time_window (--since/--until)
   plot.py       - Thin facade over plotext (scatter, multi_line, bar); returns PlotResult lines
   completion.py - REPL tab completion, including add's line and name completers
+  render.py     - Plugin results as rich renderables (tables, panels), shared by the REPL and the TUI
+  tui.py        - `ox <file> tui`, the Textual app; imported only when tui runs
   grammar.py    - LANGUAGE: the compiled grammar (C extension ox._grammar, built from _grammar.c by setup.py)
 tests/
   conftest.py      - Shared fixtures (simple_log_*, log_with_*, weigh_in_multi_scale_*, simple_db, example_db)
