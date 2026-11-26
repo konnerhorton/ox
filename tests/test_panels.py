@@ -4,7 +4,8 @@ import io
 
 from rich.console import Console
 
-from ox.cli import panels_renderable, render_result
+from ox.cli import render_result
+from ox.render import panels_renderable
 from ox.plugins import Panel, PanelsResult, TableResult, TextResult, has_data
 
 
