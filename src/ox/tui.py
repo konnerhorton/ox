@@ -1,4 +1,4 @@
-"""`ox <file> tui`: a full-screen interface for browsing sessions and the summary.
+"""`ox [FILE] tui`: a full-screen interface for browsing sessions and the summary.
 
 The sessions list is on the left, newest first. The main pane shows the
 `summary` plugin's panels (home) until a session is highlighted, then that

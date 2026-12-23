@@ -1,5 +1,6 @@
 """Command-line interface for ox."""
 
+import os
 import shlex
 import sqlite3
 import sys
@@ -30,6 +31,7 @@ from ox.data import (
     TrainingSession,
     WeighIn,
 )
+from ox.config import ConfigError, default_log, is_log_argument
 from ox.completion import ReplCompleter, _session_name_index
 from ox.db import create_db
 from ox.grammar import LANGUAGE
@@ -634,12 +636,17 @@ def run_once(file: Path, command: str, args: tuple[str, ...]) -> int:
         state.db.close()
 
 
+def has_screen() -> bool:
+    """Whether the TUI can open: stdin and stdout are both a terminal."""
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
 def run_tui(file: Path, args: tuple[str, ...]) -> int:
     """Open the full-screen interface on `file`; return its exit code."""
     if args:
-        err_console.print("Usage: ox <file> tui", style="yellow", markup=False)
+        err_console.print("Usage: ox [FILE] tui", style="yellow", markup=False)
         return USAGE
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+    if not has_screen():
         err_console.print("tui needs a terminal", style="red")
         return FAILED
     from ox.tui import run  # Textual is imported only when the TUI runs
@@ -647,33 +654,65 @@ def run_tui(file: Path, args: tuple[str, ...]) -> int:
     return run(file)
 
 
+def _print_message(text: str, style: str) -> None:
+    """Print a message holding a path on stderr, without wrapping the path."""
+    err_console.print(text, style=style, markup=False, highlight=False, soft_wrap=True)
+
+
+def split_log(
+    ctx: click.Context, words: tuple[str, ...]
+) -> tuple[Path, tuple[str, ...]]:
+    """The log to use and the words after it: the first word if it names a log,
+    else the default log. Exits 2 when neither gives a log that exists."""
+    if words and is_log_argument(words[0]):
+        log_type = click.Path(exists=True, dir_okay=False, path_type=Path)
+        try:
+            return log_type.convert(words[0], None, ctx), words[1:]
+        except click.BadParameter as e:
+            e.param_hint = "'FILE'"
+            raise
+    try:
+        file, warnings = default_log(os.environ)
+    except ConfigError as e:
+        _print_message(str(e), "red")
+        ctx.exit(USAGE)
+    for warning in warnings:
+        _print_message(warning, "yellow")
+    return file, words
+
+
 class _OxCommand(click.Command):
-    """Shows the usage as `FILE [COMMAND [ARGS]...]`: ARGS only follow a COMMAND."""
+    """Shows the usage as `[FILE] [COMMAND [ARGS]...]`; click sees only words."""
 
     def collect_usage_pieces(self, ctx: click.Context) -> list[str]:
-        return [self.options_metavar, "FILE", "[COMMAND [ARGS]...]"]
+        return [self.options_metavar, "[FILE]", "[COMMAND [ARGS]...]"]
 
 
 @click.command(
     cls=_OxCommand,
     context_settings={"ignore_unknown_options": True, "allow_interspersed_args": False},
 )
-@click.argument("file", type=click.Path(exists=True, path_type=Path))
-@click.argument("command", required=False)
-@click.argument("args", nargs=-1, type=click.UNPROCESSED)
+@click.argument("words", nargs=-1, type=click.UNPROCESSED)
 @click.version_option(version=_pkg_version("ox-train"))
 @click.pass_context
-def cli(ctx, file, command, args):
+def cli(ctx, words):
     """Plain text training log analyzer.
 
     \b
-    ox FILE                    open the interactive REPL on FILE
-    ox FILE COMMAND [ARGS]...  run one command against FILE and exit
+    ox [FILE]                    open the interactive REPL
+    ox [FILE] COMMAND [ARGS]...  run one command and exit
+
+    FILE is the log. It ends in .ox or contains a slash (./training.txt);
+    any other first word is a command. Without FILE, ox uses the default log,
+    named in ~/.config/ox/config.toml (or $XDG_CONFIG_HOME/ox/config.toml):
+
+    \b
+      log = "~/logs/training.ox"
 
     \b
     Commands:
       <plugin> [ARGS]   run a plugin by name (e.g. volume -m squat);
-                        `ox FILE plugins` lists them, `<plugin> --help`
+                        `ox plugins` lists them, `<plugin> --help`
                         shows one's usage
       query SQL|NAME    run SQL, or a stored query by name
       lint              list parse errors (exit 1 on an error)
@@ -685,6 +724,8 @@ def cli(ctx, file, command, args):
     Results print on stdout, everything else on stderr. Exit codes: 0 the
     command ran, 1 it failed, 2 the command line was wrong.
     """
+    file, words = split_log(ctx, words)
+    command, args = (words[0], words[1:]) if words else (None, ())
     if command is not None and command.lower() == "tui":
         ctx.exit(run_tui(file, args))
     if command is not None:

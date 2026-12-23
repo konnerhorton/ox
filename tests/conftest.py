@@ -8,6 +8,12 @@ from ox.cli import parse_file
 from ox.db import create_db
 
 
+@pytest.fixture(autouse=True)
+def no_user_config(tmp_path_factory, monkeypatch):
+    """Keep every test off the developer's own config file and default log."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path_factory.mktemp("xdg")))
+
+
 @pytest.fixture
 def simple_log_content():
     """Simple training log for testing.

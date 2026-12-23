@@ -4,6 +4,7 @@ The config file is a pointer to the log and nothing else (SPEC "CLI"). ox reads
 it only when the command line names no log, and never writes it.
 """
 
+import os
 import tomllib
 from pathlib import Path
 
@@ -15,6 +16,14 @@ KEYS = ("log",)
 
 class ConfigError(ValueError):
     """The config file gives no usable log; the message names the file."""
+
+
+def is_log_argument(word: str) -> bool:
+    """Whether the first word of a command line names a log, not a command: it
+    ends in `.ox` or contains a path separator. Which files exist doesn't matter."""
+    return word.endswith(".ox") or any(
+        sep in word for sep in (os.sep, os.altsep) if sep is not None
+    )
 
 
 def config_path(env) -> Path:
