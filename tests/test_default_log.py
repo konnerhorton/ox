@@ -264,3 +264,68 @@ def test_repl_prints_a_command_that_works(config):
     Path("training.txt").write_text(LOG)
     result = run(None, ["tui" + ENTER, "exit" + ENTER], argv=["./training.txt"])
     assert "tui works only from the shell: ox ./training.txt tui\n" in result.stderr
+
+
+@pytest.fixture
+def editor(monkeypatch):
+    """Records each editor command line instead of running it."""
+    calls = []
+    monkeypatch.setattr("ox.cli.run_editor", lambda argv: calls.append(argv) or 0)
+    monkeypatch.delenv("VISUAL", raising=False)
+    monkeypatch.setenv("EDITOR", "vi -u NONE")
+    return calls
+
+
+# AC 13
+def test_edit_opens_the_end_of_the_log(log, editor, monkeypatch):
+    result = ox("edit")
+    assert (result.exit_code, result.output) == (0, "")
+    assert editor == [["vi", "-u", "NONE", "+2", str(log.resolve())]]
+    monkeypatch.setenv("VISUAL", "nano")
+    Path("other.ox").write_text("")
+    assert ox("other.ox", "edit").exit_code == 0
+    assert editor[1] == ["nano", "+1", str(Path("other.ox").resolve())]
+
+
+# AC 14
+def test_edit_doesnt_load_the_log(log, editor, monkeypatch):
+    def fail(file):
+        raise RuntimeError("broken")
+
+    monkeypatch.setattr("ox.cli.load_log", fail)
+    assert ox("lint").exit_code == 1
+    assert ox("edit").exit_code == 0
+    assert len(editor) == 1
+
+
+# AC 15
+@pytest.mark.parametrize(
+    "value, message",
+    [
+        ("", "set $EDITOR (or $VISUAL) to edit\n"),
+        ("vi 'x", "couldn't read $VISUAL or $EDITOR: "),
+        ("nosuch-editor", "couldn't run nosuch-editor: "),
+        ("sh -c 'exit 3'", "sh exited with 3\n"),
+    ],
+)
+def test_edit_failures(log, monkeypatch, value, message):
+    monkeypatch.delenv("VISUAL", raising=False)
+    monkeypatch.setenv("EDITOR", value)
+    result = ox("edit")
+    assert result.exit_code == 1
+    assert result.stderr.startswith(message)
+    assert result.stdout == ""
+
+
+def test_edit_usage(log, editor):
+    result = ox("edit", "now")
+    assert (result.exit_code, result.stderr) == (2, "Usage: ox [FILE] edit\n")
+    assert editor == []
+
+
+def test_edit_typed_at_the_repl(log, editor):
+    result = run(None, ["edit" + ENTER, "tables" + ENTER, "exit" + ENTER], argv=[])
+    assert f"edit works only from the shell: ox {log} edit\n" in result.stderr
+    assert "training" in result.stdout  # `tables` ran
+    assert "Type 'help' for available commands" not in result.stdout
+    assert editor == []

@@ -1,5 +1,12 @@
 # Unreleased
 
+- **Run `ox` from any folder without naming the log.** Put `log = "~/logs/training.ox"` in `~/.config/ox/config.toml`,
+  and `ox`, `ox volume -m squat`, `ox add` and every other command use that log. `ox other.ox volume -m squat` still
+  uses another one. See "Default log" in the CLI reference.
+- **Open the log in your editor: `ox edit`.** It runs `$VISUAL` or `$EDITOR` at the end of the log, and works on a log
+  that fails to load.
+- **Changed: a log in the current folder without the `.ox` ending needs `./`,** as in `ox ./training.txt`. The first
+  word is a log only if it ends in `.ox` or contains a slash. `ox` says so when it finds such a file.
 - **Browse your log full-screen: `ox <file> tui`.** Your sessions on the left, newest first, and the summary's
   panels beside them. Move into the list and the main pane shows the highlighted session and what changed since
   the last one with the same name. `e` opens the session in `$VISUAL` or `$EDITOR` at its line, and the screen

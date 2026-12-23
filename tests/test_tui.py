@@ -450,7 +450,7 @@ def test_parse_errors_in_the_status_line(tmp_path):
     run_app(make_app(path), body)
 
 
-# AC 16
+# default-log AC 16
 def test_parse_error_hint_keeps_the_dot_slash(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     Path("training.txt").write_text("nonsense line\n")
@@ -461,6 +461,7 @@ def test_parse_error_hint_keeps_the_dot_slash(tmp_path, monkeypatch):
     run_app(make_app(Path("./training.txt")), body)
 
 
+# AC 16
 def test_read_only(tui_log):
     files = [tui_log, tui_log.parent / "more.ox"]
     before = [(f.read_bytes(), f.stat().st_mtime_ns) for f in files]

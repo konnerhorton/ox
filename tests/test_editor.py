@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from ox.editor import editor_command
+from ox.editor import editor_command, last_line
 
 
 def test_editor_command():
@@ -30,3 +30,13 @@ def test_editor_command():
 def test_does_not_import_textual(module):
     code = f"import sys, {module}; sys.exit('textual' in sys.modules)"
     assert subprocess.run([sys.executable, "-c", code]).returncode == 0
+
+
+# default-log AC 13
+@pytest.mark.parametrize(
+    "content, line", [(b"a\nb\n", 2), (b"a\nb", 2), (b"", 1), (b"\xff\n\n", 2)]
+)
+def test_last_line(tmp_path, content, line):
+    path = tmp_path / "log.ox"
+    path.write_bytes(content)
+    assert last_line(path) == line

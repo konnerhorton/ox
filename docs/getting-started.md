@@ -41,6 +41,24 @@ The result goes to stdout and messages to stderr, so `ox training.ox volume -m s
 table. The exit code is 0 when the command ran, 1 when it failed (an SQL error, or `lint` finding an error, so
 `lint` fits an editor's on-save hook) and 2 when the command line was wrong.
 
+### Leave out the file name
+
+Name your log once, in `~/.config/ox/config.toml`:
+
+```toml
+log = "~/logs/training.ox"
+```
+
+Now `ox` finds it from any folder:
+
+```bash
+ox                     # open the REPL
+ox volume -m squat     # run one command
+ox edit                # open the log in your editor
+```
+
+See [Default log](cli-reference.md#default-log).
+
 ## Syntax
 
 ### Single-line entries

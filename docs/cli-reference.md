@@ -10,14 +10,17 @@ icon: material/console
 ox training.ox                         # open the REPL
 ox training.ox volume -m squat -s 8w   # run one command and exit
 ox training.ox tui                     # browse sessions and the summary full-screen
+ox volume -m squat -s 8w               # the same command on your default log
 ```
 
-With only a file, `ox` opens an interactive REPL. Parse errors are summarized on load — run `lint` for details.
+The log comes first. Leave it out and `ox` uses your [default log](#default-log).
+
+With no command, `ox` opens an interactive REPL. Parse errors are summarized on load — run `lint` for details.
 Then it prints the summary: a few panels side by side (load, recent sessions, movements, training mix, weigh-ins)
 showing where your training stands. Choose the panels, or turn it off, in your log; see
 [`summary`](plugins.md#summary).
 
-With a command after the file, `ox` runs it as if typed at the `ox>` prompt, prints its output and exits. Every
+With a command, `ox` runs it as if typed at the `ox>` prompt, prints its output and exits. Every
 command below works this way except `reload`, `help` and `exit`. The shell does the quoting:
 `ox training.ox query "SELECT * FROM training"` and `ox training.ox progress --session "upper day"` work as typed.
 `add` still prompts, so it needs a terminal.
@@ -26,7 +29,24 @@ command below works this way except `reload`, `help` and `exit`. The shell does 
   load messages go to stderr. Colors are dropped when stdout isn't a terminal.
 - **Exit codes:** `0` the command ran (including `No results.`, and `lint` finding only warnings); `1` it ran and
   failed (the log didn't load, an SQL error, a plugin error, `lint` found an error, `add` was cancelled); `2` the
-  command line was wrong (missing file, unknown command or stored query, bad plugin args).
+  command line was wrong (no log or a missing one, a config file `ox` can't use, unknown command or stored query, bad
+  plugin args).
+
+## Default log
+
+Name your log in `~/.config/ox/config.toml` and every command works from any folder without it:
+
+```toml
+log = "~/logs/training.ox"
+```
+
+`log` is the only setting. Everything else, such as the summary's panels and movement groups, goes in the log itself.
+`~` is your home folder, and a relative path starts from the config file's folder. If `$XDG_CONFIG_HOME` is set, the
+file is `$XDG_CONFIG_HOME/ox/config.toml`. `ox` never writes it.
+
+To use another log once, name it first: `ox other.ox volume -m squat`. The first word is a log if it ends in `.ox` or
+contains a slash; anything else is a command. So a log in the current folder without the `.ox` ending needs `./`:
+`ox ./training.txt lint`.
 
 ## Commands
 
@@ -156,6 +176,18 @@ Line 57, col 0: sRPE line is `srpe: <whole-number rating> <duration> ["note"]`, 
 ```
 
 Anything else is reported as `Syntax error`. The LSP shows the same messages in your editor.
+
+### `edit`
+
+```bash
+ox edit
+ox training.ox edit
+```
+
+Open the log in `$VISUAL`, or else `$EDITOR`, at its last line. The log isn't loaded first, so `edit` also opens one
+that fails to load. The line is passed as `+<line>`; see [`tui`](#tui) for the editors that take it. It exits 1 if
+neither variable is set, or if the editor can't start or fails. `edit` works only from the shell, not at the `ox>`
+prompt.
 
 ### `tui`
 

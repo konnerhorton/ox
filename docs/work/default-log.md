@@ -283,3 +283,10 @@ After step 5, run every test file and Ruff. Then, with `XDG_CONFIG_HOME` pointin
 names a copy of `examples/advanced.ox`, run these in a real terminal from an unrelated folder and read the output:
 `ox mix --since 4w`, bare `ox`, `ox tui`, `ox edit` with `$EDITOR=micro` (the cursor lands on the last line),
 `ox bogus`, and `ox mix` with the config file missing, then with it broken.
+
+### Notes from the build
+- **A `$EDITOR` whose quoting doesn't parse** prints `couldn't read $VISUAL or $EDITOR: <error>`, the TUI's message.
+  Decision 13 gave no text for it. A log that can't be read prints `couldn't read <log>: <error>`. Both exit 1.
+- **A relative `log` with `..` in it shows as written,** `/home/me/.config/ox/../../logs/training.ox`. Simplifying it as
+  text would name the wrong file when a folder on the way is a symlink.
+- **`tests/repl_driver.py` took an empty `argv` for a missing one,** so bare `ox` couldn't be tested. Fixed in step 3.

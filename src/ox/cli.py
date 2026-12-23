@@ -34,6 +34,7 @@ from ox.data import (
 from ox.config import ConfigError, default_log, is_log_argument, log_argument
 from ox.completion import ReplCompleter, _session_name_index
 from ox.db import create_db
+from ox.editor import editor_command, last_line, run_editor
 from ox.grammar import LANGUAGE
 from ox.lint import collect_diagnostics
 from ox.plugins import (
@@ -76,7 +77,7 @@ REPL_COMMANDS = [
 ]
 
 
-SHELL_ONLY = ("tui",)
+SHELL_ONLY = ("edit", "tui")
 """Commands that exist only in the one-shot form."""
 
 
@@ -664,6 +665,37 @@ def run_tui(file: Path, args: tuple[str, ...]) -> int:
     return run(file)
 
 
+def run_edit(file: Path, args: tuple[str, ...]) -> int:
+    """Open the log at its end in the user's editor; return the exit code.
+
+    Doesn't load the log, so it can open one that fails to load.
+    """
+    if args:
+        err_console.print("Usage: ox [FILE] edit", style="yellow", markup=False)
+        return USAGE
+    file = file.resolve()
+    try:
+        argv = editor_command(os.environ, file, last_line(file))
+    except OSError as e:
+        _print_message(f"couldn't read {file}: {e.strerror or e}", "red")
+        return FAILED
+    except ValueError as e:
+        _print_message(f"couldn't read $VISUAL or $EDITOR: {e}", "red")
+        return FAILED
+    if argv is None:
+        _print_message("set $EDITOR (or $VISUAL) to edit", "red")
+        return FAILED
+    try:
+        code = run_editor(argv)
+    except OSError as e:
+        _print_message(f"couldn't run {argv[0]}: {e}", "red")
+        return FAILED
+    if code != 0:
+        _print_message(f"{argv[0]} exited with {code}", "red")
+        return FAILED
+    return OK
+
+
 def _print_message(text: str, style: str) -> None:
     """Print a message holding a path on stderr, without wrapping the path."""
     err_console.print(text, style=style, markup=False, highlight=False, soft_wrap=True)
@@ -740,6 +772,7 @@ def cli(ctx, words):
       tables [-h]       list tables and views (-h: with columns)
       plugins           list plugins
       add               add a session (prompts on the terminal)
+      edit              open the log in $VISUAL or $EDITOR, at the end
       tui               browse sessions and the summary full-screen
 
     Results print on stdout, everything else on stderr. Exit codes: 0 the
@@ -750,6 +783,8 @@ def cli(ctx, words):
     command, args = (words[0], words[1:]) if words else (None, ())
     if command is not None and command.lower() == "tui":
         ctx.exit(run_tui(file, args))
+    if command is not None and command.lower() == "edit":
+        ctx.exit(run_edit(file, args))
     if command is not None:
         code = run_once(file, command.lower(), args)
         if (

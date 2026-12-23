@@ -330,7 +330,7 @@ def test_help_and_version():
     result = CliRunner().invoke(cli, ["--help"])
     assert result.exit_code == 0
     assert "[FILE] [COMMAND [ARGS]...]" in result.stdout
-    for command in ("<plugin>", "query", "lint", "tables", "plugins", "add"):
+    for command in ("<plugin>", "query", "lint", "tables", "plugins", "add", "edit"):
         assert f"\n    {command} " in result.stdout
     version = CliRunner().invoke(cli, ["--version"])
     assert version.exit_code == 0

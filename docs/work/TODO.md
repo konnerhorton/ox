@@ -84,8 +84,6 @@ living doc and delete it here.
   session's date. In the summary, the `progress -n 3` panel is 74 columns wide on the author's log and nothing
   wraps. Trigger: use testing of `progress`.
 
-- [ ] **#23 A default log, so `ox` works without naming the file.** Being worked on: `docs/work/default-log.md`.
-
 - [ ] **#24 `add` from flags or stdin.** The one-shot `add` prompts on the terminal and fails without one.
   Trigger: a script needs to write a session.
 
@@ -112,8 +110,7 @@ living doc and delete it here.
   topydo (2026-12-23): `ox add "squat: 135lb 5x5"` appends a single-line entry dated today, `ox add yesterday "..."`
   another day, and `ox last 5` shows the most recent sessions. `ox add` alone keeps its prompts. To settle: which date
   words it takes, how it tells a date from a line, and whether it previews before writing. `add.py` already checks a
-  line with the parser before writing. Overlaps #24 (`add` from flags). Trigger: after `default-log`, `tui-panels` and
-  #31.
+  line with the parser before writing. Overlaps #24 (`add` from flags). Trigger: after `tui-panels` and #31.
 
 - [ ] **#31 Give loading a log its own module.** Loading lives in `cli.py` (`load_log`, `parse_file`, two private
   functions returning 8-tuples) and fills the globals `PLUGINS`, `USER_PLUGINS` and `LOAD_WARNINGS`. Wanted: a path in;
