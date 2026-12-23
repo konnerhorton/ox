@@ -27,6 +27,7 @@ from ox.sql_utils import (
     SINCE_PARAM,
     UNTIL_PARAM,
     Window,
+    latest_words,
     old_data_warning,
     time_window,
 )
@@ -88,6 +89,29 @@ def _linear_trend(pairs):
     if den == 0:
         return None
     return num / den
+
+
+def _brief(shown, unit, old_latest) -> tuple[str, ...]:
+    """The latest weight and the trend per week, for the TUI's small panel.
+
+    The trend covers only the scale of the latest weigh-in: scales read
+    differently, so one across several can come just from switching.
+
+    Args:
+        shown: The window's (date_str, weight, scale), sorted; not empty
+        unit: The weights' unit
+        old_latest: The `--latest` value when its data is old, else None
+    """
+    last_date, weight, scale = shown[-1]
+    if old_latest is not None:
+        none_in = f"none in last {latest_words(old_latest)}"
+        return f"{weight:.1f} {unit} on {last_date}", none_in
+    latest = f"{weight:.1f} {unit} latest"
+    trend = _linear_trend([(d, w) for d, w, s in shown if s == scale])
+    if trend is None:
+        return (latest,)
+    per_week = round(trend * 7, 1) + 0.0  # + 0.0 turns -0.0 into 0.0
+    return latest, f"{per_week:+.1f} {unit} per week"
 
 
 def _newest_weigh_in(db, today: _date) -> _date | None:
@@ -156,16 +180,18 @@ def weigh_in_report(
             )
         return TableResult(["date", f"weight ({unit})", "scale"], [])
 
+    brief = _brief(shown, unit, latest if old else None)
     if output == "table":
         return TableResult(
             ["date", f"weight ({unit})", "scale"],
             [(d, w, s or "") for d, w, s in shown],
             warnings=warnings,
+            brief=brief,
         )
 
     if output == "plot":
         if len(shown) < 2:
-            return PlotResult(["Not enough data to plot."])
+            return PlotResult(["Not enough data to plot."], brief=brief)
         scales = list(dict.fromkeys(s for _, _, s in shown))
         series: list[plot.Series] = []
         for s in scales:
@@ -188,7 +214,8 @@ def weigh_in_report(
                     style="line",
                 )
             )
-        return PlotResult(plot.multi_series(series, y_label=f"weight ({unit})"))
+        lines = plot.multi_series(series, y_label=f"weight ({unit})")
+        return PlotResult(lines, brief=brief)
 
     # stats
     by_scale = defaultdict(list)
@@ -227,7 +254,7 @@ def weigh_in_report(
         f"avg ({unit})",
         f"trend ({unit}/wk)",
     ]
-    return TableResult(columns, stats_rows, warnings=warnings)
+    return TableResult(columns, stats_rows, warnings=warnings, brief=brief)
 
 
 def register():

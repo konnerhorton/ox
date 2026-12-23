@@ -306,7 +306,8 @@ def _load_report(
     week's Sunday; an empty one counts as 0. The projection divides the week
     so far by the share of a full week's AU usually done by the same day
     (pooled over the full weeks), and is left blank under 25%. The 8-week
-    average uses the last 8 full weeks; the median week uses all of them.
+    average uses the last 8 full weeks; the median week uses all of them. The
+    brief is the last 7 days and the 8-week average.
     """
     daily = {d: au for d, au in _daily_au(data).items() if d <= as_of}
     if not daily:
@@ -319,11 +320,13 @@ def _load_report(
     w0 = _week_start(as_of)
     k = (as_of - w0).days + 1
     week_ago = as_of - _timedelta(days=6)
+    last_7 = round(au_between(week_ago, as_of))
+    brief = (f"{last_7} last 7 days",)
     so_far = au_between(w0, as_of)
     rows = [
         (
             "last 7 days",
-            round(au_between(week_ago, as_of)),
+            last_7,
             f"from {week_ago.isoformat()}",
         ),
         (
@@ -347,7 +350,7 @@ def _load_report(
             ("8-week average", None, note),
             ("median week", None, note),
         ]
-        return TableResult(_LOAD_COLUMNS, rows)
+        return TableResult(_LOAD_COLUMNS, rows, brief=brief)
 
     totals = [au_between(w, w + _timedelta(days=6)) for w in sundays]
     done = sum(au_between(w, w + _timedelta(days=k - 1)) for w in sundays)
@@ -366,7 +369,8 @@ def _load_report(
     recent_note = f"range {_au_range(recent)}"
     if len(recent) < 8:
         recent_note = f"{_weeks(len(recent))}, {_au_range(recent)}"
-    rows.append(("8-week average", round(statistics.mean(recent)), recent_note))
+    average = round(statistics.mean(recent))
+    rows.append(("8-week average", average, recent_note))
     rows.append(
         (
             "median week",
@@ -374,7 +378,8 @@ def _load_report(
             f"{_weeks(len(totals))}, {_au_range(totals)}",
         )
     )
-    return TableResult(_LOAD_COLUMNS, rows)
+    brief += (f"{average} 8-week average",)
+    return TableResult(_LOAD_COLUMNS, rows, brief=brief)
 
 
 def _strain_risk(monotony: float | None, strain: float | None) -> str:
