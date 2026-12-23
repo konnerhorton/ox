@@ -31,3 +31,7 @@ _Avoid_: sessions panel
 **Main pane**:
 The TUI's large area, which shows whatever is selected in full.
 _Avoid_: main panel, detail pane
+
+**Lower pane**:
+The bottom part of the main pane when it's split, showing a panel's second command or a session's notes.
+_Avoid_: secondary panel, detail pane

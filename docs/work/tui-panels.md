@@ -116,3 +116,195 @@ my training stand?". Terms are in `GLOSSARY.md`.
 - **`PlotResult` carries no warnings** (TODO #21), so a plot in the lower pane can't show any.
 - **Notes:** dated notes are in `log.notes`, a session's in `session.notes`, a movement's in `Movement.note`. In the
   author's log about a quarter of recent movement entries have one, mostly entries with no sets.
+
+## Spec
+
+🟡 marks a choice the intent doesn't make, for the review to confirm or change.
+
+### Changes
+- **`src/ox/plugins.py`:** `run_command` (decision 1). `TableResult`, `TextResult` and `PlotResult` gain
+  `brief: tuple[str, ...] = ()`. `PlotResult.lines` may hold `rich.text.Text` as well as `str`, for colour.
+- **`src/ox/render.py`:** the one place that decides how a result, its warnings, an error, an empty result and a brief
+  look, in the CLI and in the TUI.
+- **`src/ox/data.py`:** `TrainingLog.last_session` (decision 13).
+- **`src/ox/plot.py`:** a default width the caller can set (decision 11).
+- **Builtins:** `summary` reads pairs; `movements` gains `-o overdue`; `mix` gains `-o waffle`; `srpe`, `mix`,
+  `movements` and `weighin` supply briefs; `progress` shares its movement pairing with the session table.
+- **`src/ox/tui.py`:** the new layout. `home_renderable`, `detail_renderable` and `previous_session` go.
+- **`src/ox/cli.py`, `src/ox/add.py`:** call `run_command` and `last_session` in place of their own copies.
+- **`SPEC.md` "Plugins" and "CLI", `GLOSSARY.md` "Lower pane":** text in this commit.
+- **At close:** `docs/plugins.md`, `docs/cli-reference.md`, `CHANGELOG.md`, `STATUS.md`.
+
+### Decisions
+1. **`run_command(ctx, command, today=None)` never raises for a bad command or a failing plugin.** It returns an
+   outcome: the result, or what stopped it (help asked for, wrong usage, or failure) with a one-line message and the
+   usage line. It holds the lookup, `--help`, the required-flag check, parsing, passing `today` to a plugin that takes
+   it, and catching exceptions. Exit codes and where text prints stay in `cli.py`. "Can't be a panel" (`summary`, or a
+   plugin that returns panels) stays in `summary.py`.
+   - 🟡 One visible change: a panel command with `--help` shows its usage line, where it says `Unknown flag: --help` now.
+2. **A brief is plain text, laid out by `ox.render`,** because a plugin doesn't know the panel's width.
+   - Each string is a line, and lines after the second are ignored. A line too long for the panel breaks after a comma
+     (the comma is dropped) into the second line, if that's free. What still doesn't fit is dropped whole, item by
+     item, and the line ends in ` …`. A single item that's too long is cut with `…`.
+   - Without a brief: a table's first two rows, cells joined by two spaces; otherwise the first two non-blank lines.
+   - An error shows in red, cut to two lines. An empty result says `no data`.
+3. **What the briefs say:**
+
+   | plugin | on | lines |
+   |---|---|---|
+   | `srpe` | `-o load` | `520 last 7 days`, then `500 8-week average` (left out when there's no full week) |
+   | `mix` | every output | `strength 60%, conditioning 30%, skill 10%`: largest first, rounded as the waffle is, 0% left out |
+   | `movements` | every output | `run 20 days`, then `swing 17 days`; with more overdue, `swing 17 days, +2 more`; with none, `nothing overdue` |
+   | `weighin` | every output | `185.2 lb latest`, then `+0.2 lb per week` (left out when there's no trend) |
+
+   - `mix` with no sRPE load in its window, and any of these with no data, supplies no brief.
+   - 🟡 `weighin`'s trend is for the scale of the latest weigh-in. Scales read differently, so a trend across all of
+     them can come only from switching scales.
+4. **`movements -o overdue`** lists groups, and the movements in no group, each on one row. `-o table`, the default, is
+   today's output.
+   - **Overdue** means both: training days in two adjacent Sunday–Saturday weeks, counting only days in the last `3m`;
+     and none in the last `2w`. Both windows are `time_window`'s, so 14 days since is overdue and 13 isn't. The weeks
+     are `srpe`'s (TODO #19). On the author's log this finds the intent's nine; Monday weeks find 12.
+   - **Columns:** `movement`, `overdue` (`yes` or blank), `since`, `last`, `days 3m`. There is no `usual gap`: the plain
+     table is 93 columns wide on the author's log, and this one has to fit in 80.
+   - **Order:** overdue rows first, longest since first. The rest follow, most recently trained first. Ties break by
+     name. Movements never trained are left out.
+   - 🟡 `watch` and `-m` pick movements, and a picked movement in a group shows as its group. `-n` applies to the rows,
+     not to the brief. `--by`, `--sort`, `--short` and `--long` don't apply, and a value other than their default is an
+     error.
+   - A movement in two groups counts for both.
+5. **`mix -o waffle`:** ten rows of ten `■`, filled row by row, with the legend to the right (`■ strength 60%`).
+   - Largest share first, `(uncategorized)` last. Shares round by largest remainder, ties in config order. A category
+     that rounds to 0 is in the legend with no squares.
+   - Colours are the terminal's own named colours, in a fixed order, and grey for `(uncategorized)`. With no colour
+     (piped output) the squares look alike and the legend still gives the numbers.
+   - With no load in the window it says `No sRPE load in this window.`, and with no config, `No categories configured
+     for mix.`
+6. **Which panels the TUI shows.** It reads the `summary` config itself, through `summary.py`, and runs the commands.
+   - An item of `panels` is a command, or a list or tuple of two commands. Anything else is skipped with today's
+     warning. The CLI `summary` runs only the first of a pair.
+   - Without `panels`, the CLI keeps its five defaults and the TUI has its own four. In both, a default with no data in
+     its first command is left out, and one that you chose says `no data`.
+
+   | title | first | second |
+   |---|---|---|
+   | Load | `srpe -o load` | `srpe -o plot --since 6m` 🟡 |
+   | Movements | `movements -o overdue` | |
+   | Mix | `mix` | `mix -o waffle` |
+   | Weight | `weighin -o stats --since 3m` 🟡 | `weighin -o plot --since 6m` 🟡 |
+
+   - 🟡 The windows aren't in the intent. Without them the bars and the weight trend cover the whole log (20 months of
+     weigh-ins on the author's), which doesn't answer "where does my training stand?". The cost: Weight is left out
+     after 3 months with no weigh-in.
+   - 🟡 Panels from a config are titled with their first command, as in the CLI. Only the defaults have names.
+   - 🟡 A user plugin named `summary` no longer changes the TUI, which needs commands and not a finished result. It
+     still replaces the CLI's.
+   - `'enabled': False` still doesn't affect the TUI (TODO #29).
+7. **The left column.** A panel is always 4 rows (border and two lines), so nothing moves when a brief gets shorter.
+   - The sessions list gets the rest, and at least 6 rows. When that doesn't fit, every panel but the selected one
+     shrinks to its title row. Four panels fit whole at 80×24, exactly; a fifth makes them shrink.
+   - The column is 36 wide, or 28 when the terminal is under 100 columns.
+   - Panels are numbered from 1. One past the ninth has no number and is reached with `Tab`.
+8. **Selection.** Exactly one panel or the sessions list is selected, shown by its border, and the main pane follows it.
+   - `Tab` and `Shift+Tab` go round in screen order, the sessions list last. 🟡 Clicking a panel selects it.
+   - `0` highlights the session that was highlighted last, or the newest. `j`, `k`, the arrows, `Home`, `End` and
+     `PgUp`/`PgDn` do nothing while a panel is selected.
+   - With no panels, the app opens on the sessions list, and `Esc` goes there.
+9. **The main pane** shows the first result, titled as its panel, and under it the second, titled with its command.
+   Each has one border and no box inside it.
+   - Heights: if both fit, the upper one is as tall as its content and the lower one gets the rest. If not, neither is
+     squeezed below half unless its content is shorter: `upper = min(content, max(half, all − lower content))`.
+   - 🟡 `J`/`K` scroll 3 lines, and treat the two as one page: `J` scrolls the upper one to its end and then the lower
+     one, and `K` goes back the same way.
+   - 🟡 Warnings show in full, in yellow, *below* the result. `mix` has 22 on the author's log, which would push the
+     table off the screen.
+   - A new selection starts at the top. A reload that keeps the selection keeps the scroll position.
+10. **A session** shows a header (name or `(no name)`, date, `planned`, format, `file:line`), then one table.
+    - **Rows:** this session's movements in order, then those only in the previous session, then `(srpe)` if either has
+      one. Repeated names pair up in order, as in `progress`.
+    - **Cells** are the sets in the log's notation. `last time` says `new` for a movement that wasn't there, and `this
+      time` says `dropped` for one that's gone. Those rows, and rows whose sets or sRPE differ, are highlighted, with no
+      colour for better or worse.
+    - An entry with no sets shows with blank cells and is never highlighted. The previous session's are left out.
+    - The `last time` header carries the date: `last time (2026-10-24)`. With nothing to compare there is no such
+      column, and a dim line says `First session named <name>.` or `No name, so nothing to compare.`
+    - **The lower pane** is titled `Notes`: the session's notes, the sRPE note as `srpe: …`, movement notes as
+      `<movement>: …`, then the log's dated notes from that day. With none, there is no lower pane.
+11. **Commands run at load, at each reload, and when the width for plots changes.** 🟡 Plots are 60 columns wide and the
+    main pane at 80×24 has about 49, so a plot would lose its right edge, which is the most recent weeks. The TUI sets
+    `ox.plot`'s default width to the pane's, between 30 and 60, while it runs the commands. A plugin that passes its own
+    `width` isn't affected. All eight default commands take about 40 ms on the author's log. Every rerun uses the last
+    good log, so a failed reload still changes nothing. Plot height stays 22 rows and scrolls.
+12. **The status line** adds plugin warnings, in yellow, after the parse errors and joined by ` · `: the first of them,
+    then ` (+2 more)`. They are the load warnings (a config that doesn't parse, or for an unknown plugin) and
+    `summary`'s own config warnings. Other plugins' config warnings show with their panels. A failed reload and messages
+    from `e` still come first and hide the rest.
+13. **`TrainingLog.last_session(name, before=None)`** is the last completed session of that exact name, by date and then
+    load order, optionally only those before a given session. `add`, `progress` and the session table all use it.
+14. **The footer** lists `1-4 panel` (the real range; absent with no panels), `0 sessions`, `J/K scroll`, `e edit` and
+    `q quit`.
+
+### Acceptance criteria
+TUI criteria use `App.run_test()` with a log in `tmp_path`, at 120×40 unless they say otherwise. "Today" is
+2026-10-31, a Saturday, wherever a date matters.
+
+**Plugins and the CLI**
+1. **`run_command`:** a good command returns its result. An unknown plugin, a bad flag, a missing required flag, a
+   `ValueError` and a `RuntimeError` each return their message, and none raises. `--help` returns the usage line.
+2. **CLI output unchanged:** `test_summary`, `test_summary_cli`, `test_panels`, `test_progress`, `test_movements` and
+   `test_mix` pass with no change to an expected output. With the default config, `summary` shows the same five
+   commands.
+3. **Brief layout:** `strength 60%, conditioning 30%, skill 10%` gives `strength 60%, conditioning 30%` and `skill 10%`
+   at 32 columns, and `strength 60%` and `conditioning 30% …` at 24. A third line is ignored. A table, a text and a plot
+   without a brief show their first two rows or non-blank lines.
+4. **Overdue,** with training days in 2026:
+
+   | movement | days | overdue | why |
+   |---|---|---|---|
+   | `run` | 10-08, 10-11 | yes, 20 | weeks of 10-04 and 10-11 |
+   | `swing` | 10-07, 10-14 | yes, 17 | the same weeks |
+   | `press` | 10-10, 10-17 | yes, 14 | the 2 weeks start on 10-18 |
+   | `squat` | 10-11, 10-18 | no | 13 days since |
+   | `row` | 10-01, 10-15 | no | weeks of 09-27 and 10-11 aren't adjacent |
+   | `dip` | 07-29, 08-05 | no | the 3 months start on 08-01 |
+   | `pull-up` | 10-07, 10-14 | no | in group `pull` with `pull-up-ring`, trained 10-28 |
+
+   The overdue rows are `run`, `swing`, `press`, in that order, and `pull` has one row. The brief is `run 20 days` and
+   `swing 17 days, +1 more`. Without the group, `pull-up` is overdue. A planned session changes none of this.
+5. **Overdue flags:** `-m pull-up` gives the `pull` row only. `-o overdue --sort last` is an error, and so is `-o nope`.
+6. **Waffle:** shares of 50.6, 30.7 and 18.7% give 50, 31 and 19 squares (floors of 50, 30 and 18 leave 2, which go to
+   the two largest remainders). Three equal shares give 34, 33 and 33, the first in the config getting 34. The squares
+   always number 100. Piped output has no escape codes. The two messages of decision 5 show.
+7. **Other briefs:** Load, Mix and Weight give the lines in decision 3 from hand-worked logs. A log with under a full
+   week gives Load one line. With two scales, Weight uses the latest weigh-in's scale.
+8. **Pairs:** `['srpe -o load', 'srpe -o plot']` shows only `srpe -o load` in the CLI `summary`. A list of one or three
+   commands, or a pair holding a number, is skipped with a warning.
+9. **`last_session`:** same-date ties go to the later in the log, planned sessions are never returned, and `before`
+   excludes the session itself.
+
+**TUI**
+10. **Start:** a log with data for all four shows Load, Movements, Mix and Weight numbered 1–4 with their briefs, and
+    the sessions list. Load is selected and shown in full, with its bars below.
+11. **Config:** `'panels'` gives exactly those panels in order. A user plugin that knows nothing of briefs shows its
+    first lines. A failing command shows its error in its panel and the main pane, and the app keeps running. `[]` opens
+    on the newest session.
+12. **Keys:** `1`–`4`, `0`, `Tab`, `Shift+Tab` (both wrapping), `Esc`, `j`/`k` and the arrows do what decision 8 says,
+    with no `Enter`. Returning with `0` keeps the highlight.
+13. **Scroll:** with both parts too tall, `J` moves the upper one to its end and then the lower one, and `K` reverses
+    it, from a panel and from the sessions list.
+14. **Edit:** `e` on a panel opens the log at line 1. On a session, it opens that session's file and line.
+15. **Session table:** a changed, an unchanged, a new, a dropped and a no-sets movement, a repeated name and a changed
+    sRPE each show as decision 10 says, with only the right rows highlighted. A first, an unnamed and a planned session
+    show their cases, and the header has the format.
+16. **Notes:** the lower pane holds all four kinds in order. A session with none has no lower pane.
+17. **80×24:** the column is 28 wide, all four panels show their briefs, and the sessions list is 6 rows. The plot's
+    right border is on screen. With six panels, only the selected one keeps its brief.
+18. **Resize:** going from 120 to 80 columns redraws the plots narrower and keeps the selection.
+19. **Reload:** the selected panel stays selected, by command, or the first one is selected if it's gone. A selected
+    session keeps its place, as now. A failed reload leaves every panel, the main pane and the list as they were, also
+    after selecting another panel or resizing.
+20. **Status line:** a typo in the config (`'panel'`) shows `summary config: unknown key 'panel'; ignored`. Two warnings
+    show the first and `(+1 more)`. A parse error and a warning show together.
+21. **Read-only:** the existing test still holds after visiting every panel and session.
+22. **By eye,** on the author's log at 120×40 and 80×24, with nothing from it committed: each panel, a session with
+    notes, and the waffle's colours on a dark and a light background.
