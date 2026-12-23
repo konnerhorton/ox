@@ -18,7 +18,6 @@ from ox.tui import (
     SessionItem,
     SessionList,
     ordered_sessions,
-    previous_session,
     session_label,
 )
 
@@ -308,24 +307,6 @@ def _sessions(text: str, tmp_path):
     log, db, _ = load_log(path)
     db.close()
     return log
-
-
-def test_previous_session_date_ties_and_planned(tmp_path):
-    block = "@session\ndate: {}\nname: a\n{}squat: {}kg 5x5\n@end\n\n"
-    log = _sessions(
-        block.format("2026-01-01", "", 100)
-        + block.format("2026-01-08", "", 105)
-        + block.format("2026-01-08", "", 110)
-        + block.format("2026-01-09", "completed: false\n", 120)
-        + block.format("2026-01-10", "", 115),
-        tmp_path,
-    )
-    s = log.sessions
-    assert previous_session(log, s[0]) is None
-    assert previous_session(log, s[1]) is s[0]
-    assert previous_session(log, s[2]) is s[1]  # same date: load order
-    assert previous_session(log, s[3]) is s[2]  # planned: the last completed
-    assert previous_session(log, s[4]) is s[2]  # a planned one is skipped
 
 
 # AC 8

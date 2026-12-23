@@ -43,19 +43,6 @@ def _block(day: date, lines: list[str]) -> str:
     return "\n".join(["@session", f"date: {day.isoformat()}", *lines, "@end"]) + "\n"
 
 
-def last_session(log: TrainingLog, name: str) -> TrainingSession | None:
-    """The completed session named exactly `name` with the latest date.
-
-    On a tie, the one later in the log wins.
-    """
-    best = None
-    for session in log.sessions:
-        if session.completed and session.name == name:
-            if best is None or session.date >= best.date:
-                best = session
-    return best
-
-
 def last_movements(log: TrainingLog) -> dict[str, Movement]:
     """Each movement's instance in the latest completed session.
 
@@ -243,7 +230,7 @@ def _run_add(log, path, ask, today, echo):
             default = text
 
     name = ask("name: ", completer=SessionNameCompleter(log)).strip()
-    previous = last_session(log, name) if name else None
+    previous = log.last_session(name) if name else None
 
     def check(text):
         return check_line(text, day)

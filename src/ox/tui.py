@@ -59,25 +59,6 @@ def session_label(s: TrainingSession) -> Text:
     return text
 
 
-def previous_session(log: TrainingLog, s: TrainingSession) -> TrainingSession | None:
-    """The session `s` is compared against, or None.
-
-    The last completed session with `s`'s name that sorts before it, by date
-    and then load order. For a completed session that is the one `progress`
-    compares against; a planned one is compared the same way, against what was
-    last done. None for a session with no name.
-    """
-    if s.name is None:
-        return None
-    position = next(i for i, x in enumerate(log.sessions) if x is s)
-    before = [
-        (x.date, i, x)
-        for i, x in enumerate(log.sessions)
-        if x.completed and x.name == s.name and (x.date, i) < (s.date, position)
-    ]
-    return max(before, key=lambda t: (t[0], t[1]))[2] if before else None
-
-
 def _location(s: TrainingSession, root: Path) -> str | None:
     if s.file is None:
         return None
@@ -108,7 +89,7 @@ def detail_renderable(
     if s.name is None:
         parts.append(Text("No name, so nothing to compare.", style="dim"))
         return Group(*parts)
-    prev = previous_session(log, s)
+    prev = log.last_session(s.name, before=s)
     if prev is None:
         parts.append(Text(f"First session named {s.name}.", style="dim"))
         return Group(*parts)
