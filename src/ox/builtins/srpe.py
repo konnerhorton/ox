@@ -17,6 +17,7 @@ Usage:
     srpe -o load --since 2026-09-01
     srpe -o acwr -s 4w
     srpe --since 2025-01-01 --until 2025-12-31
+    srpe -o plot --latest 6m
 """
 
 import dataclasses
@@ -26,8 +27,9 @@ from collections import defaultdict
 from datetime import date as _date, timedelta as _timedelta
 
 from ox import plot
+from ox.builtins._entries import session_window
 from ox.plugins import PlotResult, PluginContext, TableResult
-from ox.sql_utils import SINCE_PARAM, UNTIL_PARAM, time_window
+from ox.sql_utils import LATEST_PARAM, SINCE_PARAM, UNTIL_PARAM, Window
 
 
 def _extract_srpe_data(ctx: PluginContext) -> list[tuple[str, float, float, float]]:
@@ -392,6 +394,7 @@ def srpe_report(
     output: str = "table",
     since: str | None = None,
     until: str | None = None,
+    latest: str | None = None,
     *,
     today: _date | None = None,
 ):
@@ -410,15 +413,18 @@ def srpe_report(
         since: Start of the window (see `ox.sql_utils.time_window`); for
             `load`, the start of the full weeks it compares against
         until: End of the window; for `load`, the as-of date
+        latest: The window's length, ending at the newest completed session
         today: The date relative windows count back from, and `load`'s
             default as-of date (default `date.today()`; tests pass it)
 
     Only completed sessions count. Every table carries a warning when the log
     has planned sessions with an `srpe:` line.
     """
-    result = _srpe_result(ctx, bin, output, since, until, today)
+    span, old = session_window(ctx.db, since, until, latest, today)
+    result = _srpe_result(ctx, bin, output, span, today or _date.today())
     if isinstance(result, TableResult):
-        result = dataclasses.replace(result, warnings=_planned_warning(ctx))
+        warnings = (*old, *_planned_warning(ctx))
+        result = dataclasses.replace(result, warnings=warnings)
     return result
 
 
@@ -426,18 +432,16 @@ def _srpe_result(
     ctx: PluginContext,
     bin: str,
     output: str,
-    since: str | None,
-    until: str | None,
-    today: _date | None,
+    span: Window,
+    today: _date,
 ):
-    span = time_window(since, until, today)
     _valid_outputs = ("table", "plot", "acwr", "monotony", "strain", "load")
     if output not in _valid_outputs:
         raise ValueError(f"output must be one of: {', '.join(_valid_outputs)}")
 
     data = _extract_srpe_data(ctx)
     if output == "load":
-        return _load_report(data, span.end or today or _date.today(), span.start)
+        return _load_report(data, span.end or today, span.start)
     if output == "acwr":
         report = _acwr_report(data)
         rows = [r for r in report.rows if span.contains(r[0])]
@@ -527,6 +531,7 @@ def register():
                 },
                 SINCE_PARAM,
                 UNTIL_PARAM,
+                LATEST_PARAM,
             ],
         }
     ]

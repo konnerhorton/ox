@@ -9,6 +9,7 @@ Usage:
     weighin -u kg
     weighin -o plot -w 14
     weighin -o stats -s 3m
+    weighin -o stats --latest 3m
 
 Example .ox lines:
     2025-01-10 W 185lb
@@ -21,7 +22,14 @@ from datetime import date as _date, timedelta as _timedelta
 
 from ox import plot
 from ox.plugins import PlotResult, PluginContext, TableResult
-from ox.sql_utils import SINCE_PARAM, UNTIL_PARAM, Window, time_window
+from ox.sql_utils import (
+    LATEST_PARAM,
+    SINCE_PARAM,
+    UNTIL_PARAM,
+    Window,
+    old_data_warning,
+    time_window,
+)
 from ox.units import Q_
 
 
@@ -82,17 +90,37 @@ def _linear_trend(pairs):
     return num / den
 
 
+def _newest_weigh_in(db, today: _date) -> _date | None:
+    """The date of the newest weigh-in on or before `today`."""
+    row = db.execute(
+        "SELECT MAX(date) FROM weigh_ins WHERE date <= ?", (today.isoformat(),)
+    ).fetchone()
+    return _date.fromisoformat(row[0]) if row[0] else None
+
+
 def weigh_in_report(
-    ctx: PluginContext, unit="lb", output="table", window=0, since=None, until=None
+    ctx: PluginContext,
+    unit="lb",
+    output="table",
+    window=0,
+    since=None,
+    until=None,
+    latest=None,
+    today=None,
 ):
     """Weigh-in statistics over time.
 
-    `since` and `until` limit the output to a window (see
+    `since` and `until`, or `latest`, limit the output to a window (see
     `ox.sql_utils.time_window`): the table, the plot's points and the stats
     cover only the weigh-ins in it, while the plot's rolling average still
-    uses the weigh-ins before the start.
+    uses the weigh-ins before the start. `latest` counts back from the newest
+    weigh-in, whatever the sessions. `today` is for tests.
     """
-    span = time_window(since, until)
+    today = today or _date.today()
+    newest = _newest_weigh_in(ctx.db, today)
+    span = time_window(since, until, today, latest=latest, newest=newest)
+    old = old_data_warning(latest, newest, today, "weigh-ins")
+    warnings = (old,) if old else ()
     if output not in ("table", "plot", "stats"):
         raise ValueError("output must be 'table', 'plot', or 'stats'")
 
@@ -132,6 +160,7 @@ def weigh_in_report(
         return TableResult(
             ["date", f"weight ({unit})", "scale"],
             [(d, w, s or "") for d, w, s in shown],
+            warnings=warnings,
         )
 
     if output == "plot":
@@ -198,7 +227,7 @@ def weigh_in_report(
         f"avg ({unit})",
         f"trend ({unit}/wk)",
     ]
-    return TableResult(columns, stats_rows)
+    return TableResult(columns, stats_rows, warnings=warnings)
 
 
 def register():
@@ -231,6 +260,7 @@ def register():
                 },
                 SINCE_PARAM,
                 UNTIL_PARAM,
+                LATEST_PARAM,
             ],
         }
     ]

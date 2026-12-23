@@ -278,7 +278,7 @@ class TestWeighInPluginRegistration:
 
         load_plugins()
         params = {p["name"] for p in PLUGINS["weighin"]["params"]}
-        assert params == {"unit", "output", "window", "since", "until"}
+        assert params == {"unit", "output", "window", "since", "until", "latest"}
 
 
 class TestTimeWindow:

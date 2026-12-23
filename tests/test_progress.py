@@ -252,6 +252,7 @@ def test_parses_full_flag_string():
         "limit": 3,
         "since": "6m",
         "until": "2026-11-01",
+        "latest": None,
     }
 
 

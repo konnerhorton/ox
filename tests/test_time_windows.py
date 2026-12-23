@@ -15,6 +15,7 @@ from ox.sql_utils import (
     SINCE_PARAM,
     UNTIL_PARAM,
     Window,
+    old_data_warning,
     parse_plugin_args,
     time_window,
 )
@@ -452,3 +453,151 @@ def test_docs_tonnage_example_runs(tmp_path):
     got = _run_loaded(ctx, "tonnage", "-u lb --since 2024-02-04 --until 2024-02-24")
     assert [r[0] for r in got.rows] == ["2024-02-04", "2024-02-11", "2024-02-18"]
     assert got.rows == [r for r in full.rows if "2024-02-04" <= r[0] <= "2024-02-18"]
+
+
+# --- --latest (docs/work/tui-panels.md AC 23, 24) ----------------------------
+
+OCT31 = date(2026, 10, 31)
+
+
+@pytest.mark.parametrize(
+    "latest, newest, start, end",
+    [
+        ("8w", date(2026, 4, 30), date(2026, 3, 6), date(2026, 4, 30)),
+        ("1d", date(2026, 4, 30), date(2026, 4, 30), date(2026, 4, 30)),
+        # One month before 05-31 is 04-30, clamped, and the window starts after it
+        ("1m", date(2026, 5, 31), date(2026, 5, 1), date(2026, 5, 31)),
+        ("8w", None, date(2026, 9, 6), OCT31),  # no data: counts from today
+    ],
+)
+def test_latest_window(latest, newest, start, end):
+    got = time_window(today=OCT31, latest=latest, newest=newest)
+    assert got == Window(start, end)
+
+
+def test_old_data_warning():
+    def warning(latest, newest):
+        return old_data_warning(latest, newest, OCT31, "sessions")
+
+    # 8 weeks counted from 2026-10-31 start on 2026-09-06
+    assert warning("8w", date(2026, 9, 6)) is None
+    assert warning("8w", date(2026, 9, 5)) == (
+        "no sessions in the last 8 weeks; showing the 8 weeks to 2026-09-05"
+    )
+    assert warning("1w", date(2026, 9, 5)) == (
+        "no sessions in the last week; showing the week to 2026-09-05"
+    )
+    assert warning("8w", None) is None
+    assert warning(None, date(2020, 1, 1)) is None
+
+
+def _session(day: str, *, planned: bool = False) -> str:
+    completed = "completed: false\n" if planned else ""
+    return (
+        f"@session\ndate: {day}\nname: a\n{completed}srpe: 5 PT60M\n"
+        'squat: 100kg 1x5 "^rm"\n@end\n\n'
+    )
+
+
+def _latest_log(tmp_path, *days: str, extra: str = ""):
+    path = tmp_path / "log.ox"
+    config = "@plugin \"mix\" \"{'categories': {'strength': ['squat']}}\"\n\n"
+    path.write_text(config + extra + "".join(_session(d) for d in days))
+    return load_log(path)[2]
+
+
+def _run_oct31(ctx, plugin: str, args: str):
+    entry = PLUGINS[plugin]
+    kwargs = parse_plugin_args(entry["params"], args)
+    return entry["fn"](ctx, **kwargs, today=OCT31)
+
+
+SESSION_PLUGINS = [
+    ("volume", "-m squat -b daily", 0),
+    ("e1rm", "-m squat", 0),
+    ("srpe", "-b daily", 0),
+    ("progress", "", 0),
+]
+OLD = "no sessions in the last 8 weeks; showing the 8 weeks to 2026-04-30"
+
+
+@pytest.mark.parametrize("plugin, args, date_column", SESSION_PLUGINS)
+def test_latest_counts_from_the_newest_session(tmp_path, plugin, args, date_column):
+    """AC 23: 03-05 is just outside the 8 weeks to 04-30."""
+    planned_and_future = (
+        _session("2026-10-01", planned=True)
+        + _session("2026-11-20")
+        + _session("2026-05-10", planned=True)
+    )
+    ctx = _latest_log(
+        tmp_path, "2026-03-05", "2026-03-06", "2026-04-30", extra=planned_and_future
+    )
+    got = _run_oct31(ctx, plugin, f"{args} --latest 8w")
+    dates = {r[date_column] for r in got.rows} - {""}
+    assert dates == {"2026-03-06", "2026-04-30"}
+    assert OLD in got.warnings
+
+
+@pytest.mark.parametrize("plugin, args, date_column", SESSION_PLUGINS)
+def test_latest_with_recent_sessions(tmp_path, plugin, args, date_column):
+    """AC 23: with a session on 10-30 the 8 weeks start on 09-05."""
+    ctx = _latest_log(tmp_path, "2026-04-30", "2026-09-04", "2026-09-05", "2026-10-30")
+    got = _run_oct31(ctx, plugin, f"{args} --latest 8w")
+    dates = {r[date_column] for r in got.rows} - {""}
+    assert dates == {"2026-09-05", "2026-10-30"}
+    assert not any("no sessions" in w for w in got.warnings)
+
+
+def test_mix_latest_replaces_its_default(tmp_path):
+    ctx = _latest_log(tmp_path, "2026-03-05", "2026-03-06", "2026-04-30")
+    got = _run_oct31(ctx, "mix", "--latest 8w")
+    assert got.rows[0] == ("strength", 2, 2, 600, "100.0")
+    assert got.warnings == (OLD,)
+    assert _run_oct31(ctx, "mix", "").rows[-1] == ("(total)", 0, 0, 0, "")
+
+
+def test_progress_latest_lifts_its_limit(tmp_path):
+    days = [f"2026-10-{d:02}" for d in range(20, 28)]
+    ctx = _latest_log(tmp_path, *days)
+    sessions = {r[0] for r in _run_oct31(ctx, "progress", "--latest 8w").rows} - {""}
+    assert len(sessions) == 8
+
+
+def test_srpe_load_latest_is_as_of_the_newest_session(tmp_path):
+    ctx = _latest_log(tmp_path, "2026-04-01", "2026-04-30")
+    got = _run_oct31(ctx, "srpe", "-o load --latest 8w")
+    assert got.rows[0] == ("last 7 days", 300, "from 2026-04-24")
+    assert got.warnings == (OLD,)
+
+
+def test_weighin_latest_ignores_the_sessions(tmp_path):
+    weigh_ins = (
+        "2026-04-12 W 180lb\n2026-04-13 W 181lb\n2026-07-12 W 185lb\n"
+        "2026-11-20 W 190lb\n\n"
+    )
+    ctx = _latest_log(tmp_path, "2026-10-30", extra=weigh_ins)
+    got = _run_oct31(ctx, "weighin", "--latest 3m")
+    assert [r[0] for r in got.rows] == ["2026-04-13", "2026-07-12"]
+    assert got.warnings == (
+        "no weigh-ins in the last 3 months; showing the 3 months to 2026-07-12",
+    )
+    assert _run_oct31(ctx, "weighin", "-o stats --latest 3m").warnings == got.warnings
+
+
+@pytest.mark.parametrize(
+    "plugin", ["volume -m squat", "e1rm -m squat", "weighin", "srpe", "mix", "progress"]
+)
+@pytest.mark.parametrize(
+    "args", ["--latest 8w -s 4w", "--latest 8w --until 1w", "--latest 2026-01-01"]
+)
+def test_latest_errors(tmp_path, plugin, args):
+    """AC 24."""
+    ctx = _latest_log(tmp_path, "2026-10-30")
+    name, _, first = plugin.partition(" ")
+    with pytest.raises(ValueError, match="--latest"):
+        _run_oct31(ctx, name, f"{first} {args}")
+
+
+def test_latest_bad_unit():
+    with pytest.raises(ValueError, match="--latest: '8x' isn't a length of time"):
+        time_window(latest="8x")

@@ -292,8 +292,13 @@ def test_parses_flags():
     assert parse_plugin_args(params, "-s 4w --until 2026-11-01") == {
         "since": "4w",
         "until": "2026-11-01",
+        "latest": None,
     }
-    assert parse_plugin_args(params, "") == {"since": "8w", "until": None}
+    assert parse_plugin_args(params, "") == {
+        "since": None,
+        "until": None,
+        "latest": None,
+    }
 
 
 def test_bad_window_through_run_plugin(tmp_path, capsys):

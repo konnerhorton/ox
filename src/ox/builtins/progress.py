@@ -19,10 +19,11 @@ Usage:
 from collections import defaultdict, deque
 from datetime import date
 
+from ox.builtins._entries import session_window
 from ox.data import Movement, TrainingSession
 from ox.duration import format_iso_duration
 from ox.plugins import PluginContext, TableResult
-from ox.sql_utils import SINCE_PARAM, UNTIL_PARAM, time_window
+from ox.sql_utils import LATEST_PARAM, SINCE_PARAM, UNTIL_PARAM
 
 DEFAULT_LIMIT = 5
 COLUMNS = ["date", "session", "movement", "change"]
@@ -112,6 +113,7 @@ def progress_report(
     limit: int | None = None,
     since: str | None = None,
     until: str | None = None,
+    latest: str | None = None,
     today: date | None = None,
 ) -> TableResult:
     """What changed in each recent session since the previous one of its name.
@@ -119,10 +121,11 @@ def progress_report(
     Args:
         ctx: Plugin context
         session: List only sessions with this exact name
-        limit: Keep the newest N sessions (default 5 when no session, since or
-            until is given, else no limit)
+        limit: Keep the newest N sessions (default 5 when no session or window
+            is given, else no limit)
         since: Start of the window (`6m`, `2026-01-01`, ...)
         until: End of the window
+        latest: The window's length, ending at the newest completed session
         today: The date relative windows count back from (default `date.today()`)
 
     Raises:
@@ -130,8 +133,8 @@ def progress_report(
     """
     if limit is not None and limit < 1:
         raise ValueError("-n/--limit must be at least 1")
-    window = time_window(since, until, today)
-    if limit is None and session is None and since is None and until is None:
+    window, warnings = session_window(ctx.db, since, until, latest, today)
+    if limit is None and session is since is until is latest is None:
         limit = DEFAULT_LIMIT
 
     named = [s for s in ctx.log.sessions if s.completed and s.name is not None]
@@ -164,7 +167,7 @@ def progress_report(
                     change,
                 )
             )
-    return TableResult(COLUMNS, rows)
+    return TableResult(COLUMNS, rows, warnings=warnings)
 
 
 def register():
@@ -178,6 +181,7 @@ def register():
                 {"name": "limit", "type": int, "required": False, "short": "n"},
                 SINCE_PARAM,
                 UNTIL_PARAM,
+                LATEST_PARAM,
             ],
         }
     ]

@@ -13,6 +13,7 @@ Usage:
     mix
     mix --since 4w
     mix --since 2026-09-01 --until 2026-10-31
+    mix --latest 8w
 
 Config: `categories` is a list of tags, each a category of the movements with
 that tag, or a dict from a category name to entries (a movement name, a pattern
@@ -23,13 +24,14 @@ with `*`, `?` or `[`, or `tag:<tag>`):
 
 from datetime import date
 
-from ox.builtins._entries import definitions, match_entries
+from ox.builtins._entries import definitions, match_entries, session_window
 from ox.plugins import PluginContext, TableResult
-from ox.sql_utils import SINCE_PARAM, UNTIL_PARAM, Window, time_window
+from ox.sql_utils import LATEST_PARAM, SINCE_PARAM, UNTIL_PARAM, Window
 
 CONFIG_KEYS = ("categories",)
 UNCATEGORIZED = "(uncategorized)"
 TOTAL = "(total)"
+DEFAULT_SINCE = "8w"
 
 
 def _strings(v: object) -> bool:
@@ -87,24 +89,30 @@ def _sessions(db, window: Window) -> list[tuple[int, str, float, list[str]]]:
 
 def mix_report(
     ctx: PluginContext,
-    since: str | None = "8w",
+    since: str | None = None,
     until: str | None = None,
+    latest: str | None = None,
     today: date | None = None,
 ) -> TableResult:
     """How the training in a window splits across the configured categories.
 
     Args:
         ctx: Plugin context
-        since: The window's start (`8w`, `2026-09-01`, ...); see `time_window`
+        since: The window's start (`8w`, `2026-09-01`, ...); see `time_window`.
+            8 weeks ago when neither it nor `latest` is given
         until: The window's end
+        latest: The window's length, ending at the newest completed session
         today: The date relative windows count back from (default `date.today()`)
 
     Raises:
-        ValueError: A bad `since` or `until`
+        ValueError: A bad `since`, `until` or `latest`
     """
-    window = time_window(since, until, today)
+    if since is None and latest is None:
+        since = DEFAULT_SINCE
+    window, old = session_window(ctx.db, since, until, latest, today)
     columns = ["category", "days", "sessions", "AU", "AU %"]
     categories, warnings = _read_config(ctx.log.plugin_config("mix"))
+    warnings = [*old, *warnings]
     if categories is None:
         warnings.append("no categories configured for mix")
         return TableResult(columns, [], warnings=tuple(dict.fromkeys(warnings)))
@@ -167,6 +175,6 @@ def register():
             "name": "mix",
             "fn": mix_report,
             "description": "Training mix by category: days, sessions and sRPE load",
-            "params": [{**SINCE_PARAM, "default": "8w"}, UNTIL_PARAM],
+            "params": [SINCE_PARAM, UNTIL_PARAM, LATEST_PARAM],
         }
     ]

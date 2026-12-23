@@ -110,12 +110,14 @@ def test_flags(completer):
         "--unit",
         "--since",
         "--until",
+        "--latest",
     ]
     assert texts(completer, "volume -m squat --") == [
         "--bin",
         "--unit",
         "--since",
         "--until",
+        "--latest",
     ]
     notes = dict(complete(completer, "volume --"))
     assert notes["--bin"] == "default: weekly"
@@ -128,6 +130,7 @@ def test_flags_skip_long_form_used(completer):
         "--unit",
         "--since",
         "--until",
+        "--latest",
     ]
 
 
