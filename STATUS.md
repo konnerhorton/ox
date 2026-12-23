@@ -1,7 +1,16 @@
 # Status
 
-**Next:** `retire-repl`: `ox <file>` opens the TUI when there's a terminal, the REPL code goes, SPEC "CLI" updated.
-Start it once the TUI has been used for a while.
+**Next,** in this order (agreed 2026-12-23):
+
+1. `default-log`: a config file naming the log, so `ox` runs from anywhere (`docs/work/default-log.md`, intent).
+2. `tui-panels`: the TUI rearranged like lazygit (`docs/work/tui-panels.md`, intent).
+3. Log loading in its own module (TODO #31).
+4. `quick-add`: one-line `ox add` and `ox last` (TODO #30).
+5. `retire-repl`: bare `ox` and `ox <file>` open the TUI when there's a terminal, the REPL code goes, SPEC "CLI"
+   updated. Start it once the new TUI has been used for a while.
+
+These build on the `tui` branch, which stays unmerged until `tui-panels` is done, because the author doesn't want the
+first layout on `main`.
 
 Last checkpoint: 3, after repl-summary, 2026-11-25, `acb4910`.
 

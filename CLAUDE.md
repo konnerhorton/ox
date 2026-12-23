@@ -9,6 +9,8 @@ Status and what's next: `STATUS.md`.
 - Work follows the spec-driven-development process: each unit of work (feature, fix, decision) gets a
   branch and a `docs/work/<branch>.md` holding its intent, spec and plan. Files for merged units are history.
 - `docs/work/TODO.md` is the backlog, referenced as "TODO #n".
+- `GLOSSARY.md` defines the words for what ox shows (panel, summary, brief, group, main pane). Use them in code
+  and docs.
 - If you edit `tree-sitter-ox/grammar.js`, regenerate the parser:
   ```bash
   cd tree-sitter-ox && tree-sitter generate && cd ..
