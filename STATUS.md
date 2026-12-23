@@ -2,7 +2,7 @@
 
 **Next,** in this order (agreed 2026-12-23):
 
-1. `default-log`: a config file naming the log, so `ox` runs from anywhere (`docs/work/default-log.md`, spec).
+1. `default-log`: a config file naming the log, so `ox` runs from anywhere (`docs/work/default-log.md`, plan).
 2. `tui-panels`: the TUI rearranged like lazygit (`docs/work/tui-panels.md`, intent).
 3. Log loading in its own module (TODO #31).
 4. `quick-add`: one-line `ox add` and `ox last` (TODO #30).

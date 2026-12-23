@@ -188,3 +188,98 @@ neither the log nor the config file unless the criterion says so. "Default log" 
 20. **No regressions:** existing tests pass, and Ruff passes. The only expectations that change are those of
     `test_no_arguments` and `test_command_without_file` (the old rule), and the `FILE` usage text in
     `test_help_and_version` and the `tui` usage test.
+
+## Plan
+
+Five build commits, each with the tests and `uv run ruff check src/ tests/` green. All on Opus in one session: the unit
+is small, and most of it is error cases. AC numbers refer to `## Spec`'s acceptance criteria.
+
+Facts for the build:
+- **Click can hand ox every word.** One `nargs=-1`, `UNPROCESSED` argument, with the context settings `cli` already has,
+  keeps `ox --help` as ox's own and passes `ox mix --help` through whole (checked on click 8.3.1). For a named log, call
+  `click.Path(exists=True, dir_okay=False, path_type=Path).convert(...)` and set `param_hint = "'FILE'"` on the
+  `BadParameter` it raises, which gives click's message and exit 2.
+- **`rich` wraps at 80 columns when stderr isn't a terminal,** which would split paths. Messages holding a path print
+  with `markup=False, highlight=False, soft_wrap=True`.
+- **`CliRunner` replaces `sys.stdin`,** so a test can't reach the TUI by patching `sys.stdin.isatty`. The terminal check
+  in `run_tui` becomes a small function that tests replace.
+- **Whether a command is unknown is only clear after the log loads,** since plugins come from the log.
+- **The full suite takes about 22 seconds in one process.** Split it by test file into a few `pytest` processes run at
+  the same time, and run every file.
+
+### 1. `default-log: move editor_command out of the TUI`
+- `src/ox/editor.py` (new): `editor_command`, moved from `src/ox/tui.py:424` unchanged. `tui.py` imports it and drops
+  its unused `shlex` import.
+- `tests/test_editor.py` (new): `test_editor_command`, moved from `tests/test_tui.py`, and a subprocess that imports
+  `ox.editor` and checks that `textual` isn't in `sys.modules` (AC 19).
+
+### 2. `default-log: read the log's path from a config file`
+- `src/ox/config.py` (new), standard library only:
+  - `config_path(env) -> Path`: decision 5's path, with decision 12's rule for an empty or relative `XDG_CONFIG_HOME`.
+  - `default_log(env) -> tuple[Path, list[str]]`: the log's path and the unknown-key warnings. It raises
+    `ConfigError(ValueError)` with decision 14's messages.
+  - `TOMLDecodeError` and `UnicodeDecodeError` are both "not valid TOML". `FileNotFoundError` is "no config file", and
+    any other `OSError` is "can't read it".
+  - `~nosuch/x.ox` makes `expanduser` raise `RuntimeError`. It is reported as a log that doesn't exist.
+- `tests/test_config.py` (new): AC 7, AC 8, the config file rows of AC 10, the warning text of AC 11, and AC 19 for
+  `ox.config`. The "can't be read" row uses a folder named `config.toml`, which also fails for root.
+
+### 3. `default-log: run commands on the default log`
+- `src/ox/config.py`: `is_log_argument(word) -> bool`, decision 9's rule.
+- `src/ox/cli.py`:
+  - `cli` takes `words`. If the first is a log, it is checked and taken off. Otherwise `default_log(os.environ)` gives
+    the log: warnings go to stderr, and a `ConfigError` prints and exits 2. The rest is the command and its arguments,
+    or the REPL.
+  - `_OxCommand` shows `[FILE] [COMMAND [ARGS]...]`. The help text gives both forms and says where the config file is.
+  - `run_tui`: the usage line and the replaceable terminal check.
+- `src/ox/tui.py`: the module docstring's usage line.
+- `tests/conftest.py`: an autouse fixture that points `XDG_CONFIG_HOME` at an empty temporary folder. It goes in with
+  this commit, the first in which the CLI reads the config file.
+- `tests/test_default_log.py` (new), with a fixture that writes a log and a config file and changes to a third folder:
+  AC 1–6, 9, 10 (each row through `cli`: exit 2, empty stdout, unbroken path), 11, 17 (except `edit`) and 18.
+- `tests/test_cli_oneshot.py`: `test_no_arguments` and `test_command_without_file` expect the "no config file" message.
+  The usage text changes in `test_help_and_version` and the `tui` usage test (AC 20).
+
+### 4. `default-log: say how to name a log without .ox`
+- `src/ox/config.py`: `log_argument(path) -> str`, the path as the user should type it, with `./` in front when
+  `is_log_argument` wouldn't take it as a log.
+- `src/ox/cli.py`:
+  - When the first word was taken as a command and is a file in the current folder, decision 15's hint prints after a
+    `ConfigError` and after `Unknown command`. It uses the word as typed, not lower-cased.
+  - One function says whether a command is known. The one-shot form uses it for the hint, and the REPL loop uses it in
+    place of its own check.
+  - `run_command`'s `tui` message uses `log_argument`.
+- `src/ox/tui.py:380`: the `lint` hint uses `log_argument`.
+- Tests: AC 12 in `tests/test_default_log.py`, `log_argument` in `tests/test_config.py`, and AC 16 in both
+  `tests/test_default_log.py` (the REPL's message) and `tests/test_tui.py` (the status line).
+
+### 5. `default-log: add ox edit`
+- `src/ox/editor.py`: `last_line(file) -> int`, counted on bytes so that a log that isn't UTF-8 still opens, and
+  `run_editor(argv) -> int`, which wraps `subprocess.run` and is what tests replace. The TUI keeps its own
+  `run_editor` method, which has to suspend the app.
+- `src/ox/cli.py`: `run_edit(file, args) -> int`, called beside `run_tui` before anything loads (decision 13).
+  `run_command` answers `edit` with the shell-only message, `edit` counts as a known command, and the help lists it.
+- Tests: AC 13 (`last_line` in `tests/test_editor.py`, the rest in `tests/test_default_log.py`), AC 14, AC 15 (with
+  the real runner for an editor that isn't installed and for one that exits 3), and `edit` in the help (AC 17).
+- Close-out:
+  - `docs/getting-started.md`: after the first log, set the default log, then the short commands.
+  - `docs/cli-reference.md`: usage, a "Default log" section (the config file, the rule for the first argument, the
+    `./` form), an `edit` section, and what exits 2.
+  - `README.md`: the config file and a short example.
+  - `CHANGELOG.md` Unreleased: the default log, `ox edit`, and **Changed:** a log without `.ox` in the current folder
+    needs `./`.
+  - `STATUS.md`: the default log and `edit` under Done, and Next starting at `tui-panels`.
+  - `CLAUDE.md`: `config.py` and `editor.py` in the project structure, the `ox [FILE] <command>` form in the REPL note,
+    and the fixture that keeps tests off the real config file.
+  - `docs/work/TODO.md`: delete #23.
+  - `SPEC.md` "CLI": check it against what was built. The spec commit already changed it.
+  - Suggest a checkpoint: the last was after `repl-summary`, two units back (`tui` and this one).
+
+This branch builds on `tui`, which stays off `main` until `tui-panels` is done (`STATUS.md`), so closing this unit
+doesn't merge it to `main`. `tui-panels` branches from here.
+
+### Verification
+After step 5, run every test file and Ruff. Then, with `XDG_CONFIG_HOME` pointing at a scratch folder whose config
+names a copy of `examples/advanced.ox`, run these in a real terminal from an unrelated folder and read the output:
+`ox mix --since 4w`, bare `ox`, `ox tui`, `ox edit` with `$EDITOR=micro` (the cursor lands on the last line),
+`ox bogus`, and `ox mix` with the config file missing, then with it broken.
