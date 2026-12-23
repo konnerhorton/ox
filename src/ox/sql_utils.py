@@ -111,6 +111,11 @@ class Window:
         return " AND ".join(clauses), tuple(params)
 
 
+def week_start(d: date) -> date:
+    """The Sunday on or before `d`: ox's weeks run Sunday to Saturday."""
+    return d - timedelta(days=(d.weekday() + 1) % 7)
+
+
 def _months_back(d: date, n: int) -> date:
     """`d` moved back `n` calendar months, clamped to the end of a shorter month."""
     total = d.year * 12 + (d.month - 1) - n

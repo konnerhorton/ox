@@ -29,7 +29,7 @@ from datetime import date as _date, timedelta as _timedelta
 from ox import plot
 from ox.builtins._entries import session_window
 from ox.plugins import PlotResult, PluginContext, TableResult
-from ox.sql_utils import LATEST_PARAM, SINCE_PARAM, UNTIL_PARAM, Window
+from ox.sql_utils import LATEST_PARAM, SINCE_PARAM, UNTIL_PARAM, Window, week_start
 
 
 def _extract_srpe_data(ctx: PluginContext) -> list[tuple[str, float, float, float]]:
@@ -91,11 +91,6 @@ def _daily_au(data: list[tuple[str, float, float, float]]) -> dict[_date, float]
     return dict(daily)
 
 
-def _week_start(d: _date) -> _date:
-    """The Sunday on or before *d*: srpe's weeks run Sunday to Saturday."""
-    return d - _timedelta(days=(d.weekday() + 1) % 7)
-
-
 def _weekly_daily_buckets(
     daily: dict[_date, float],
 ) -> dict[_date, list[float]]:
@@ -110,7 +105,7 @@ def _weekly_daily_buckets(
     weeks: dict[_date, list[float]] = defaultdict(list)
     d = first
     while d <= last:
-        weeks[_week_start(d)].append(daily.get(d, 0.0))
+        weeks[week_start(d)].append(daily.get(d, 0.0))
         d += _timedelta(days=1)
     return weeks
 
@@ -317,7 +312,7 @@ def _load_report(
         return sum(au for d, au in daily.items() if first <= d <= last)
 
     day = _DAY_NAMES[as_of.weekday()]
-    w0 = _week_start(as_of)
+    w0 = week_start(as_of)
     k = (as_of - w0).days + 1
     week_ago = as_of - _timedelta(days=6)
     last_7 = round(au_between(week_ago, as_of))
@@ -503,7 +498,7 @@ def _compute_period(date_str: str, bin: str) -> str:
     if bin == "daily":
         return d.isoformat()
     elif bin == "weekly":
-        return _week_start(d).isoformat()
+        return week_start(d).isoformat()
     elif bin == "weekly-num":
         # %U: Sunday-based week numbers
         return d.strftime("%Y-W%U")

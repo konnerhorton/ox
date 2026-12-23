@@ -273,6 +273,7 @@ def test_parses_full_flag_string():
         "by": "group",
         "sort": "last",
         "limit": 5,
+        "output": "table",
     }
 
 
@@ -443,3 +444,123 @@ def test_one_bad_group_among_good(tmp_path):
 def test_repeated_warning_appears_once(tmp_path):
     result = run(make_ctx(tmp_path, "{'watch': ['nope', 'deadlift', 'nope']}"))
     assert result.warnings == ("'nope' matches no movement",)
+
+
+# --- overdue (docs/work/tui-panels.md AC 4, 5) ---
+
+OCT31 = date(2026, 10, 31)  # a Saturday
+DAYS = {
+    "run": ("2026-10-08", "2026-10-11"),
+    "swing": ("2026-10-07", "2026-10-14"),
+    "press": ("2026-10-10", "2026-10-17"),
+    "squat": ("2026-10-11", "2026-10-18"),
+    "row": ("2026-10-01", "2026-10-15"),
+    "dip": ("2026-07-29", "2026-08-05"),
+    "pull-up": ("2026-10-07", "2026-10-14"),
+    "pull-up-ring": ("2026-10-28",),
+}
+PULL = "'groups': {'pull': ['pull-up', 'pull-up-ring']}"
+PLANNED = """\
+@session
+date: 2026-10-30
+completed: false
+run: 5km
+swing: 24kg 5x10
+@end
+"""
+
+
+def _overdue(tmp_path, config: str | None, args: str = "-o overdue", today=OCT31):
+    lines = [f"{d} T {name}: BW 1x5" for name, days in DAYS.items() for d in days]
+    head = f'@plugin "movements" "{{{config}}}"\n' if config else ""
+    path = tmp_path / "log.ox"
+    path.write_text(head + "\n".join(sorted(lines)) + "\n\n" + PLANNED)
+    ctx = load_log(path)[2]
+    entry = PLUGINS["movements"]
+    return entry["fn"](ctx, **parse_plugin_args(entry["params"], args), today=today)
+
+
+def test_overdue(tmp_path):
+    result = _overdue(tmp_path, PULL)
+    assert result.columns == ["movement", "overdue", "since", "last", "days 3m"]
+    assert result.rows == [
+        ("run", "yes", 20, "2026-10-11", 2),
+        ("swing", "yes", 17, "2026-10-14", 2),
+        ("press", "yes", 14, "2026-10-17", 2),
+        ("pull", "", 3, "2026-10-28", 3),
+        ("squat", "", 13, "2026-10-18", 2),
+        ("row", "", 16, "2026-10-15", 2),
+        ("dip", "", 87, "2026-08-05", 1),
+    ]
+    assert result.brief == ("run 20 days", "swing 17 days, +1 more")
+    assert result.warnings == ()
+
+
+def test_overdue_without_the_group(tmp_path):
+    result = _overdue(tmp_path, None)
+    overdue = [r[0] for r in result.rows if r[1]]
+    assert overdue == ["run", "pull-up", "swing", "press"]
+    assert result.brief == ("run 20 days", "pull-up 17 days, +2 more")
+
+
+def test_nothing_trained_in_3_months(tmp_path):
+    result = _overdue(tmp_path, PULL, today=date(2027, 3, 31))
+    assert result.brief == ("nothing trained in 3 months",)
+    assert len(result.rows) == 7
+    assert not any(r[1] for r in result.rows)
+
+
+# AC 5
+def test_overdue_picks_show_as_their_group(tmp_path):
+    result = _overdue(tmp_path, PULL, "-o overdue -m pull-up")
+    assert names(result) == ["pull"]
+    assert result.brief == ("nothing overdue",)
+    watch = _overdue(tmp_path, f"'watch': ['pull-up', 'run'], {PULL}")
+    assert names(watch) == ["run", "pull"]
+    assert watch.brief == ("run 20 days",)
+
+
+@pytest.mark.parametrize(
+    "args, message",
+    [
+        ("-o overdue --sort last", "--sort doesn't apply to -o overdue"),
+        ("-o overdue --by group", "--by doesn't apply to -o overdue"),
+        ("-o overdue --short 2w", "--short doesn't apply to -o overdue"),
+        ("-o overdue --long 1y", "--long doesn't apply to -o overdue"),
+        ("-o nope", "output must be one of: table, overdue"),
+    ],
+)
+def test_overdue_bad_flags(tmp_path, args, message):
+    with pytest.raises(ValueError, match=message):
+        _overdue(tmp_path, PULL, args)
+
+
+def test_overdue_movement_in_two_groups(tmp_path):
+    groups = "'groups': {'a': ['run'], 'b': ['run', 'squat']}"
+    result = _overdue(tmp_path, groups, "-o overdue -m run")
+    assert [r[:3] for r in result.rows] == [("a", "yes", 20), ("b", "", 13)]
+
+
+def test_limit_leaves_the_brief_alone(tmp_path):
+    result = _overdue(tmp_path, PULL, "-o overdue -n 1")
+    assert names(result) == ["run"]
+    assert result.brief == ("run 20 days", "swing 17 days, +1 more")
+
+
+def test_brief_is_the_same_on_every_output(tmp_path):
+    brief = ("run 20 days", "swing 17 days, +1 more")
+    for args in ("", "-n 1", "--by group"):
+        assert _overdue(tmp_path, PULL, args).brief == brief
+
+
+def test_group_warnings_only_where_groups_show(tmp_path):
+    groups = "'groups': {'gone': ['nosuch']}"
+    warning = ("group 'gone': 'nosuch' matches no movement",)
+    assert _overdue(tmp_path, groups, "").warnings == ()
+    assert _overdue(tmp_path, groups).warnings == warning
+    assert _overdue(tmp_path, groups, "--by group").warnings == warning
+
+
+def test_no_brief_without_training(tmp_path):
+    result = _overdue(tmp_path, None, "-m nosuch")
+    assert result.brief == ()
