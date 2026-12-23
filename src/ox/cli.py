@@ -18,6 +18,7 @@ from prompt_toolkit import PromptSession
 from prompt_toolkit.application import get_app_session
 from prompt_toolkit.key_binding import KeyBindings
 
+from ox import render
 from ox.add import run_add
 from ox.builtins.summary import startup_enabled, summary_report
 from ox.parse import process_include_directive, process_plugin_directive, process_node
@@ -41,19 +42,11 @@ from ox.plugins import (
     LOAD_WARNINGS,
     PLUGINS,
     USER_PLUGINS,
-    PanelsResult,
-    PlotResult,
     PluginContext,
-    TableResult,
-    TextResult,
     load_plugins,
     run_command,
 )
-from ox.render import (
-    DEFAULT_TABLE_BOX,
-    panels_renderable,
-    result_renderable,
-)
+from ox.render import DEFAULT_TABLE_BOX
 from ox.sql_utils import plugin_usage
 
 console = Console()
@@ -377,28 +370,8 @@ def show_plugin_list():
 
 
 def render_result(result):
-    """Render a plugin result to the console."""
-    if isinstance(result, PanelsResult):
-        for warning in result.warnings:
-            err_console.print(warning, style="yellow", markup=False)
-        if not result.panels:
-            err_console.print("No panels.", markup=False)
-            return
-        console.print(panels_renderable(result))
-        console.print()
-    elif isinstance(result, TableResult):
-        for warning in result.warnings:
-            err_console.print(warning, style="yellow", markup=False)
-        if not result.rows:
-            err_console.print("[yellow]No results.[/yellow]\n")
-            return
-        console.print(result_renderable(result))
-        console.print()
-    elif isinstance(result, TextResult):
-        console.print(result_renderable(result))
-    elif isinstance(result, PlotResult):
-        console.print(result_renderable(result))
-        console.print()
+    """Print a plugin result: the result on stdout, its warnings on stderr."""
+    render.render_result(result, console, err_console)
 
 
 def run_plugin(ctx: PluginContext, plugin_name: str, arg_string: str) -> int:

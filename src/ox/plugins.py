@@ -29,6 +29,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import Literal
 
+from rich.text import Text
+
 from ox.data import PluginDirective, TrainingLog
 from ox.sql_utils import parse_plugin_args, plugin_usage
 
@@ -48,21 +50,35 @@ class PluginContext:
 
 @dataclass(frozen=True, slots=True)
 class TableResult:
-    """A table, and any warnings to print above it (one line each)."""
+    """A table, and any warnings to print above it (one line each).
+
+    `brief` is what the TUI's small panels show: at most two plain lines, laid
+    out by `ox.render.brief_lines`. Without one they show the first rows.
+    """
 
     columns: list[str]
     rows: list[tuple]
     warnings: tuple[str, ...] = ()
+    brief: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class TextResult:
+    """Text, and an optional brief (see `TableResult`)."""
+
     text: str
+    brief: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class PlotResult:
-    lines: list[str]
+    """Lines printed as they are, and an optional brief (see `TableResult`).
+
+    A line may be a `rich.text.Text`, for colour.
+    """
+
+    lines: list[str | Text]
+    brief: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
