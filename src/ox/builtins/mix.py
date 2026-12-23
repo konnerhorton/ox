@@ -14,6 +14,10 @@ Usage:
     mix --since 4w
     mix --since 2026-09-01 --until 2026-10-31
     mix --latest 8w
+    mix -o waffle
+
+`-o waffle` draws the sRPE load as 100 squares, one per 1%, with a legend. Work
+with no `srpe:` line has no load, so no squares; the table still counts its days.
 
 Config: `categories` is a list of tags, each a category of the movements with
 that tag, or a dict from a category name to entries (a movement name, a pattern
@@ -22,16 +26,32 @@ with `*`, `?` or `[`, or `tag:<tag>`):
     @plugin "mix" "{'categories': {'strength': ['tag:strength', 'tag:power']}}"
 """
 
+import math
 from datetime import date
 
+from rich.text import Text
+
 from ox.builtins._entries import definitions, match_entries, session_window
-from ox.plugins import PluginContext, TableResult
-from ox.sql_utils import LATEST_PARAM, SINCE_PARAM, UNTIL_PARAM, Window
+from ox.plugins import PlotResult, PluginContext, TableResult
+from ox.sql_utils import (
+    LATEST_PARAM,
+    SINCE_PARAM,
+    UNTIL_PARAM,
+    Window,
+    latest_words,
+)
 
 CONFIG_KEYS = ("categories",)
 UNCATEGORIZED = "(uncategorized)"
 TOTAL = "(total)"
 DEFAULT_SINCE = "8w"
+OUTPUTS = ("table", "waffle")
+
+# The terminal's own colours, given to the categories in config order
+COLORS = ("blue", "yellow", "green", "magenta", "cyan", "red")
+UNCATEGORIZED_COLOR = "bright_black"
+SQUARE = "■"
+SIDE = 10
 
 
 def _strings(v: object) -> bool:
@@ -87,13 +107,57 @@ def _sessions(db, window: Window) -> list[tuple[int, str, float, list[str]]]:
     return list(sessions.values())
 
 
+def whole_shares(values: list[float]) -> list[int]:
+    """Each value's share of the total in whole percent, summing to 100.
+
+    Rounded by largest remainder: every share is rounded down, then the largest
+    remainders get the points left over, the earlier value first on a tie. All
+    0 when the total is 0.
+    """
+    total = sum(values)
+    if not total:
+        return [0] * len(values)
+    # Rounded first, so float noise neither breaks a tie nor drops a whole point
+    exact = [round(v / total * 100, 9) for v in values]
+    shares = [math.floor(x) for x in exact]
+    by_remainder = sorted(range(len(values)), key=lambda i: shares[i] - exact[i])
+    for i in by_remainder[: 100 - sum(shares)]:
+        shares[i] += 1
+    return shares
+
+
+def _ranked_shares(au: dict[str, float]) -> list[tuple[str, int]]:
+    """The categories and their whole shares, largest load first, uncategorized last."""
+    shares = dict(zip(au, whole_shares(list(au.values()))))
+    ranked = sorted(au, key=lambda k: (k == UNCATEGORIZED, -au[k]))
+    return [(k, shares[k]) for k in ranked]
+
+
+def _waffle(shares: list[tuple[str, int]], colors: dict[str, str]) -> list[Text]:
+    """100 squares in rows of 10, filled row by row, with a legend to the right."""
+    squares = [colors[k] for k, share in shares for _ in range(share)]
+    lines = []
+    for i in range(max(SIDE, len(shares))):
+        line = Text()
+        for color in squares[i * SIDE : (i + 1) * SIDE]:
+            line.append(SQUARE, style=color).append(" ")
+        if i < len(shares):
+            name, share = shares[i]
+            line.append(" " * (2 * SIDE + 2 - len(line)))
+            line.append(SQUARE, style=colors[name]).append(f" {name} {share}%")
+        line.rstrip()
+        lines.append(line)
+    return lines
+
+
 def mix_report(
     ctx: PluginContext,
     since: str | None = None,
     until: str | None = None,
     latest: str | None = None,
+    output: str = "table",
     today: date | None = None,
-) -> TableResult:
+) -> TableResult | PlotResult:
     """How the training in a window splits across the configured categories.
 
     Args:
@@ -102,11 +166,14 @@ def mix_report(
             8 weeks ago when neither it nor `latest` is given
         until: The window's end
         latest: The window's length, ending at the newest completed session
+        output: `table`, or `waffle` for the sRPE load as 100 squares
         today: The date relative windows count back from (default `date.today()`)
 
     Raises:
-        ValueError: A bad `since`, `until` or `latest`
+        ValueError: A bad `since`, `until`, `latest` or `output`
     """
+    if output not in OUTPUTS:
+        raise ValueError(f"output must be one of: {', '.join(OUTPUTS)}")
     if since is None and latest is None:
         since = DEFAULT_SINCE
     window, old = session_window(ctx.db, since, until, latest, today)
@@ -114,6 +181,8 @@ def mix_report(
     categories, warnings = _read_config(ctx.log.plugin_config("mix"))
     warnings = [*old, *warnings]
     if categories is None:
+        if output == "waffle":
+            return PlotResult(["No categories configured for mix."])
         warnings.append("no categories configured for mix")
         return TableResult(columns, [], warnings=tuple(dict.fromkeys(warnings)))
 
@@ -161,12 +230,28 @@ def mix_report(
         return f"{value / total_au * 100:.1f}" if total_au else ""
 
     shown = list(categories) + ([UNCATEGORIZED] if held[UNCATEGORIZED] else [])
+    brief: tuple[str, ...] = ()
+    if total_au:
+        shares = _ranked_shares({k: au[k] for k in shown})
+        brief = (", ".join(f"{k} {share}%" for k, share in shares if share),)
+        if old:
+            brief += (f"none in last {latest_words(latest)}",)
+
+    if output == "waffle":
+        if not total_au:
+            return PlotResult(["No sRPE load in this window."])
+        colors = {k: COLORS[i % len(COLORS)] for i, k in enumerate(categories)}
+        colors[UNCATEGORIZED] = UNCATEGORIZED_COLOR
+        return PlotResult(_waffle(shares, colors), brief=brief)
+
     rows = [(k, len(days[k]), len(held[k]), round(au[k]), pct(au[k])) for k in shown]
     n_sessions = len(set().union(*held.values()))
     rows.append(
         (TOTAL, len(all_days), n_sessions, round(total_au), "100.0" if total_au else "")
     )
-    return TableResult(columns, rows, warnings=tuple(dict.fromkeys(warnings)))
+    return TableResult(
+        columns, rows, warnings=tuple(dict.fromkeys(warnings)), brief=brief
+    )
 
 
 def register():
@@ -175,6 +260,17 @@ def register():
             "name": "mix",
             "fn": mix_report,
             "description": "Training mix by category: days, sessions and sRPE load",
-            "params": [SINCE_PARAM, UNTIL_PARAM, LATEST_PARAM],
+            "params": [
+                SINCE_PARAM,
+                UNTIL_PARAM,
+                LATEST_PARAM,
+                {
+                    "name": "output",
+                    "type": str,
+                    "default": "table",
+                    "required": False,
+                    "short": "o",
+                },
+            ],
         }
     ]

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from ox.builtins.mix import whole_shares
 from ox.cli import load_log, run_plugin
 from ox.plugins import PLUGINS, load_plugins
 from ox.sql_utils import parse_plugin_args
@@ -293,11 +294,13 @@ def test_parses_flags():
         "since": "4w",
         "until": "2026-11-01",
         "latest": None,
+        "output": "table",
     }
     assert parse_plugin_args(params, "") == {
         "since": None,
         "until": None,
         "latest": None,
+        "output": "table",
     }
 
 
@@ -331,3 +334,127 @@ def test_published_docs_name_only_shipped_plugins(path):
     text = path.read_text()
     for hypothetical in ("sessions -n", "plugins/mix.py"):
         assert hypothetical not in text
+
+
+# --- brief and waffle (docs/work/tui-panels.md AC 6, 7, 25) ---
+
+
+@pytest.mark.parametrize(
+    "values, shares",
+    [
+        # Floors of 50, 30 and 18 leave 2, for the remainders .7 and .7 (not .6)
+        ([50.6, 30.7, 18.7], [50, 31, 19]),
+        ([1, 1, 1], [34, 33, 33]),
+        ([0.1 + 0.2, 0.3, 0.3], [34, 33, 33]),  # a tie despite float noise
+        ([29, 71], [29, 71]),  # 29 / 100 * 100 is 28.999…
+        ([5, 0], [100, 0]),
+        ([0, 0], [0, 0]),
+    ],
+)
+def test_whole_shares(values, shares):
+    assert whole_shares(values) == shares
+
+
+def _loads(tmp_path, *loads: tuple[str, int], config: str = "['a', 'b', 'c']"):
+    """A log with one session per (movement, minutes at rating 1) on 2026-11-20."""
+    body = "".join(f"@movement {t}\ntag: {t}\n@end\n\n" for t in "abc")
+    for name, minutes in loads:
+        body += (
+            f"@session\ndate: 2026-11-20\nsrpe: 1 PT{minutes}M\n{name}: 1x5\n@end\n\n"
+        )
+    return make_ctx(tmp_path, f"{{'categories': {config}}}", body)
+
+
+def _colors(result) -> list[str]:
+    """The squares' colours, row by row, without the legend's."""
+    return [
+        str(span.style)
+        for line in result.lines
+        for span in line.spans
+        if span.start < 20
+    ]
+
+
+# AC 6
+def test_waffle(tmp_path):
+    ctx = _loads(tmp_path, ("b", 506), ("a", 187), ("c", 307))
+    result = run(ctx, "-o waffle")
+    assert _colors(result) == ["yellow"] * 50 + ["green"] * 31 + ["blue"] * 19
+    text = [line.plain for line in result.lines]
+    assert len(text) == 10
+    full = " ".join("■" * 10)
+    assert text[:4] == [
+        f"{full}   ■ b 50%",
+        f"{full}   ■ c 31%",
+        f"{full}   ■ a 19%",
+        full,
+    ]
+    assert result.brief == ("b 50%, c 31%, a 19%",)
+
+
+def test_waffle_equal_shares_follow_the_config(tmp_path):
+    ctx = _loads(tmp_path, ("c", 50), ("b", 50), ("a", 50))
+    assert run(ctx, "-o waffle").brief == ("a 34%, b 33%, c 33%",)
+
+
+def test_waffle_zero_share_and_uncategorized(tmp_path):
+    # 600, 1 and 399 of 1000: 60%, 0.1% and 39.9%, and other is in no category
+    ctx = _loads(tmp_path, ("a", 399), ("b", 1), ("other", 600))
+    result = run(ctx, "-o waffle")
+    assert _colors(result) == ["blue"] * 40 + ["bright_black"] * 60
+    legend = [line.plain[22:] for line in result.lines[:4]]
+    assert legend == ["■ a 40%", "■ b 0%", "■ c 0%", "■ (uncategorized) 60%"]
+    assert result.brief == ("a 40%, (uncategorized) 60%",)
+
+
+def test_waffle_legend_longer_than_the_squares(tmp_path):
+    names = [f"m{i}" for i in range(12)]
+    config = "{" + ", ".join(f"'{n}': ['{n}']" for n in names) + "}"
+    ctx = _loads(tmp_path, *((n, 10) for n in names), config=config)
+    result = run(ctx, "-o waffle")
+    assert len(_colors(result)) == 100
+    assert [line.plain for line in result.lines[10:]] == [
+        " " * 22 + "■ m10 8%",
+        " " * 22 + "■ m11 8%",
+    ]
+
+
+def test_waffle_prints_without_escape_codes(tmp_path, capsys):
+    ctx = _loads(tmp_path, ("a", 50))
+    assert run_plugin(ctx, "mix", "-o waffle --since 2026-01-01") == 0
+    out = capsys.readouterr().out
+    assert "\x1b" not in out
+    assert "■ a 100%" in out
+
+
+def test_waffle_with_nothing_to_draw(tmp_path):
+    ctx = _loads(tmp_path, ("a", 50))
+    old = run(ctx, "-o waffle --until 2026-10-01")
+    assert old.lines == ["No sRPE load in this window."]
+    unconfigured = run(make_ctx(tmp_path, config=None), "-o waffle")
+    assert unconfigured.lines == ["No categories configured for mix."]
+    with pytest.raises(ValueError, match="output must be one of: table, waffle"):
+        run(ctx, "-o pie")
+
+
+# AC 7: 720, 310, 260, 150 and 90 of 1530 AU are 47.06, 20.26, 16.99, 9.80 and
+# 5.88%; the floors sum to 97, and 16.99, 5.88 and 9.80 get the 3 points left
+def test_brief(tmp_path):
+    ctx = make_ctx(tmp_path)
+    shares = "bjj 47%, strength 20%, skill 17%, conditioning 10%, (uncategorized) 6%"
+    assert run(ctx).brief == (shares,)
+    assert run(ctx, "-o waffle").brief == (shares,)
+
+
+def test_no_brief_without_load(tmp_path):
+    assert run(make_ctx(tmp_path), "--until 2026-09-01 -s 2026-08-01").brief == ()
+    assert run(make_ctx(tmp_path, config=None)).brief == ()
+
+
+# AC 25
+def test_brief_of_old_data(tmp_path):
+    ctx = _loads(tmp_path, ("a", 60), ("b", 40))
+    kwargs = {"latest": "8w", "today": date(2027, 6, 1)}
+    for output in ("table", "waffle"):
+        result = PLUGINS["mix"]["fn"](ctx, output=output, **kwargs)
+        assert result.brief == ("a 60%, b 40%", "none in last 8 weeks")
