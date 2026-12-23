@@ -346,3 +346,170 @@ TUI criteria use `App.run_test()` with a log in `tmp_path`, at 120×40 unless th
     `none in last 3 months`, and the main pane has the stats with the warning below them. With the last session on
     2026-04-30, Load's table says 0 for the last 7 days above bars that end in that week, and Mix's brief ends in
     `none in last 8 weeks`. The CLI `summary` still runs its own five commands.
+
+## Plan
+
+Twelve build commits, each with `uv run pytest` and `uv run ruff check src/ tests/` green. Steps 1–7 change the plugins
+and the CLI, and tests decide them (Sonnet, one session). Steps 8–12 are the overdue rule and the TUI (Opus, a new
+session, and another for step 12's look by eye). AC numbers refer to `## Spec`'s acceptance criteria.
+
+Facts for the build (checked 2026-12-23 on Textual 8.2.8, rich 14.2.0, plotext 5.3.2):
+- **`ox.cli` already has a `run_command(state, command, args)`,** the REPL and one-shot dispatch. Step 1 renames it to
+  `dispatch`, which frees the name.
+- **`weighin` doesn't take `today`,** and neither do `volume` and `e1rm`, so relative windows count from the real date
+  in tests. Step 5 adds it to all three.
+- **A reload that fails late still changes the plugin registry** (TODO #31: two stored queries with one name). The TUI
+  now reruns commands after a failed reload, so `reload` has to put `PLUGINS`, `USER_PLUGINS` and `LOAD_WARNINGS` back.
+- **`plot` functions bind their default width when defined,** so a settable default needs `width: int | None = None`.
+  Bars and the trend plot come out exactly as wide as asked at 30, 49 and 60 columns.
+- **A `Static` with only a top border is one row that shows its title:** `height: 1; border: none; border-top: round`.
+- **`border_title` reads a plain string as markup.** A `rich.text.Text` shows `-m '[ab]*'` as it is.
+- **`App.bind(..., key_display="1-4")` works at run time,** followed by `refresh_bindings()`, so the footer can show the
+  real range.
+- **The first `Resize` event comes before `Mount`** and carries the size. A second one follows with the same size.
+- **Pane width:** terminal − column − 2 (border) − 1 (scrollbar), with `scrollbar-size-vertical: 1` and
+  `scrollbar-gutter: stable`. That is 49 at 80 columns, and 60 or more from 91 up, where resizing reruns nothing.
+- **Computing overdue for the plain `movements` table calls `match_entries` on the groups,** whose warnings that table
+  doesn't show today. They must be dropped there, or AC 2 breaks.
+
+### 1. `tui-panels: run plugin commands in one place` (Sonnet)
+- `src/ox/plugins.py`: `CommandOutcome` (`result`; `stopped`, one of `"help"`, `"usage"`, `"failed"` or None;
+  `message`; `usage`) and `run_command(ctx, command, today=None)`, as decision 1 says. `message` is None when only the
+  usage line applies (`--help`, or no arguments where one is required), so the CLI doesn't print it twice.
+- `src/ox/cli.py`: `run_command` becomes `dispatch`. `run_plugin` keeps the exit codes and the printing.
+- `src/ox/builtins/summary.py`: `_run_panel` keeps only its two "can't be a panel" checks. `_takes_today` moves to
+  `plugins.py`.
+- `src/ox/tui.py`: `home_renderable` calls it too, until step 10 removes it.
+- Tests: AC 1 in `tests/test_plugins.py`, and a `--help` panel in `tests/test_summary.py`. `tests/test_cli_oneshot.py`
+  imports `dispatch`. The rest of the suite passes unchanged (AC 2).
+
+### 2. `tui-panels: find the last session of a name in one place` (Sonnet)
+- `src/ox/data.py`: `TrainingLog.last_session(name, before=None)`. `before` is found by identity, since equal sessions
+  can appear twice.
+- `src/ox/add.py` and `src/ox/tui.py`: use it; `add.last_session` and `tui.previous_session` go.
+- `src/ox/builtins/progress.py`:
+  - `progress_report` applies the window and the limit first, then looks up each remaining session's previous one.
+  - `pair_movements(prev, cur)` returns `(before, now)` pairs: this session's movements in order, then the dropped ones.
+    An entry with no sets in `cur` is kept with no `before`; one in `prev` is left out. `session_changes` is built on
+    it. `_notation` and `_srpe` become `sets_notation` and `srpe_text`, for step 9.
+- Tests: AC 9 in `tests/test_data.py`, taking over the tests from `test_add.py` and `test_tui.py`. `pair_movements` in
+  `tests/test_progress.py`, whose existing tests don't change.
+
+### 3. `tui-panels: let a result carry a brief` (Sonnet)
+- `src/ox/plugins.py`: `brief: tuple[str, ...] = ()`, last on `TableResult`, `TextResult` and `PlotResult`.
+  `PlotResult.lines` is `list[str | Text]`.
+- `src/ox/render.py`:
+  - `brief_lines(result, width) -> list[str]`: decision 2's layout, a pure function measuring with `cell_len`.
+  - `brief_renderable(panel, width)`: an error in red, `no data`, or the lines.
+  - `full_renderable(panel)`: what the main pane shows, with warnings in full below and no `N row(s)` footer.
+  - `render_result(result, out, err)`, moved from `cli.py`. `cli.render_result(result)` stays as a one-line call that
+    passes its two consoles, because tests import it.
+- Tests: AC 3 in a new `tests/test_render.py`. Also there: a single item too long, ` …` itself not fitting, `Text` plot
+  lines, an error over two lines, and a panel with warnings.
+
+### 4. `tui-panels: let a summary panel be a pair of commands` (Sonnet)
+- `src/ox/builtins/summary.py`: `_read_config` returns `(first, second or None)` pairs. `summary_report` runs the first
+  of each.
+- `src/ox/plot.py`: `width: int | None = None` in `scatter`, `multi_series` and `bar`, and a context manager
+  `default_width(width)` that restores the old default on the way out, also after an exception.
+- Tests: AC 8 in `tests/test_summary.py`. In `tests/test_plot.py`: a plot inside `default_width(49)` is 49 wide, an
+  explicit `width` wins, and the default is 60 again afterwards.
+
+### 5. `tui-panels: add --latest beside --since and --until` (Sonnet)
+- `src/ox/sql_utils.py`: `LATEST_PARAM`, and `time_window` gains `latest` and `newest`, the date it counts back from.
+  `old_data_warning(latest, newest, today, noun)` gives decision 15's line, or None. Months clamp as for `--since`.
+- `src/ox/builtins/_entries.py`: `newest_session(db, today)`, the newest completed session's date.
+- `volume`, `e1rm`, `weighin`, `srpe`, `mix` and `progress` take the flag and put the warning on their tables; `volume`,
+  `e1rm` and `weighin` also take `today`. `mix` needs its 8 weeks applied inside the function, so that the default
+  doesn't count as a `--since`.
+- Tests: AC 23 and 24 in `tests/test_time_windows.py`, with one case for each plugin and one for `srpe -o load`.
+
+### 6. `tui-panels: give srpe and weighin a brief` (Sonnet)
+- `src/ox/builtins/srpe.py`: `_load_report` sets the brief; `srpe_report`'s `dataclasses.replace` keeps it.
+- `src/ox/builtins/weighin.py`: sets the brief on every output from the weigh-ins in the window, with one decimal and
+  never `-0.0`, and decision 3's other form when the data is old.
+- Tests: AC 7 for Load and Weight, and Weight's brief in AC 25, in `tests/test_srpe.py` and `tests/test_weighin.py`,
+  with the hand calculation written out beside each expected value.
+
+### 7. `tui-panels: add a waffle chart to mix` (Sonnet)
+- `src/ox/builtins/mix.py`: `output` (`-o`, `table` or `waffle`). `whole_shares(values) -> list[int]` rounds by largest
+  remainder with ties in order, and both the brief and the waffle use it. The brief has decision 3's form for old data.
+  A legend longer than ten rows runs on below the squares.
+- Tests: AC 6, and Mix's part of AC 7, in `tests/test_mix.py`. A no-colour console shows no escape codes.
+
+### 8. `tui-panels: list overdue movements` (Opus)
+- `src/ox/sql_utils.py`: `week_start(d)`, moved from `srpe._week_start`. `srpe` imports it.
+- `src/ox/builtins/movements.py`: `output` (`-o`, `table` or `overdue`), and one function that turns the picked
+  movements into rows by group, with an overdue flag. The overdue table and the brief both come from it.
+  - The brief covers what `-m` or `watch` picks, whatever the output, `--by group` included, and says when nothing was
+    trained in 3 months.
+  - In `-o table`, its `match_entries` warnings are dropped.
+- Tests: AC 4 and AC 5 in `tests/test_movements.py`: the spec's table as one log, once with the group and once without.
+  Also a movement in two groups, `watch` picking one member, `-n 1` leaving the brief alone, and the plain table's
+  warnings unchanged with a group that matches nothing. Run AC 2's test files.
+
+### 9. `tui-panels: show a session as one table` (Opus)
+- `src/ox/session_view.py` (new, no Textual): `session_renderable(log, s, root)` for the header and table, and
+  `notes_renderable(log, s)`, which is None when there are none. A file of its own keeps `tui.py` to layout and keys.
+- `src/ox/tui.py`: `detail_renderable` goes. The current main pane shows the table and then the notes, until step 11
+  gives the notes their own pane.
+- Tests: AC 15, and the content of AC 16, in a new `tests/test_session_view.py`. Highlighting is checked on the cells'
+  styles. The detail tests in `tests/test_tui.py` change to match.
+
+### 10. `tui-panels: put the panels in the left column` (Opus)
+- `src/ox/builtins/summary.py`: `TUI_PANELS`, decision 6's table, and `tui_panels(ctx, today=None)`, which returns each
+  panel's title, command, first result and second result (or None), and the config warnings.
+- `src/ox/tui.py`:
+  - `column_width(width)` and `collapsed(height, count)`: pure functions for decision 7. The panels sit in a container
+    that scrolls to the selected one, for a log with more panels than rows.
+  - `OxApp` takes `today=None` and owns the selection, a panel's index or the sessions list. Focus follows it and not
+    the reverse, because Textual drops focus when the terminal loses it. The main pane takes no focus.
+  - `Tab` and `Shift+Tab` are priority bindings, since Textual's own move focus. `1`–`9`, `0`, `Esc`, a click on a
+    panel and a click in the list all go through one `select` method.
+  - A `Highlighted` message from the list changes the main pane only while the list is selected. Reloading the list
+    sends them too.
+  - Reload keeps a panel by its command. If a command is there twice, the same position wins.
+  - `home_renderable` goes. The main pane shows only the first result for now.
+- Tests, in `tests/test_tui.py`: AC 10 without the bars, AC 11, 12 and 14, the reload cases of AC 19 with no resize, and
+  AC 17 without the plot. The tests of the old home view go. Unit tests cover the two pure functions.
+
+### 11. `tui-panels: split the main pane` (Opus)
+- `src/ox/tui.py`:
+  - An upper and a lower `VerticalScroll`, neither taking focus. `split(height, upper, lower)` is decision 9's formula
+    as a pure function, on heights that include the borders. A content's height is its line count, rendered at the
+    pane's width.
+  - `J`/`K` scroll 3 lines through both as one page.
+  - `plot_width(width)`, between 30 and 60. The first resize runs the commands inside `plot.default_width`, and a later
+    one reruns them only if the plot width changed.
+  - `reload` puts the plugin registry and its warnings back when it fails.
+- Tests: the rest of AC 10, 16, 17 and 19, and AC 13, 18 and 25. The failed reload in AC 19 uses two stored queries with
+  one name and a dropped `@plugin` line, then resizes: the user plugin's panel still shows its result. Unit tests of
+  `split`: both fit, neither fits, and either one short.
+
+### 12. `tui-panels: show config warnings, and document the new TUI` (Opus)
+- `src/ox/tui.py`: the status line's warnings (decision 12), from a copy of `LOAD_WARNINGS` taken at each good load,
+  then the summary's. The footer's real panel range (decision 14).
+- Tests: AC 20, AC 21, and the footer with four panels and with none.
+- Before the look by eye: draft `movements` groups for the author's log with them. It has none, and without them five of
+  the nine overdue movements are ones they replaced with a variation. That edit is to the author's log, not this repo.
+- By eye, before the docs: AC 22, on the author's log, read-only, with nothing from it saved in the repo. Fixes go in
+  this commit if they're small, or one of their own.
+- Close-out:
+  - `docs/plugins.md`: `brief`, `movements -o overdue`, `mix -o waffle`, pairs in `panels`, the TUI's defaults,
+    `--latest` (in "Helpers" too), `ox.plot`'s default width, and not using a command that writes a file as a panel.
+    `docs/api-reference.md`: the `brief` field.
+  - `docs/cli-reference.md`: the `tui` section rewritten, with its keys.
+  - `CHANGELOG.md` Unreleased: the `tui` entry rewritten, since the first layout was never released. New entries for
+    `--latest`, `movements -o overdue`, `mix -o waffle` and briefs.
+  - `CLAUDE.md`: `session_view.py` in the project structure, and `OxApp`'s `today`.
+  - `docs/work/TODO.md`: #19's trigger has been met, as `movements` is a second plugin that bins by week. Say so there.
+    #31 can drop the TUI's registry workaround.
+  - `STATUS.md`: `tui-panels` under Done, and Next starting at #31.
+  - `SPEC.md` and `GLOSSARY.md`: check them against what was built. The spec commit already changed them.
+  - Suggest a checkpoint: the last was after `repl-summary`, three units back.
+- Merging: `tui`, `default-log` and this branch can go to `main` once the author accepts the layout (`STATUS.md`).
+
+### Verification
+After step 12, run the full suite and Ruff, then go through all 25 acceptance criteria and report each as met or not.
+Open `uv run ox examples/advanced.ox tui` in a real terminal at 120×40 and 80×24: every panel, a session with notes, a
+resize across 100 columns while a plot shows, an edit made in another window, and a typo in the `summary` config.
