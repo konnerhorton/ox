@@ -6,7 +6,6 @@ session. The app reads the log and never writes it.
 """
 
 import os
-import shlex
 import sqlite3
 import subprocess
 from datetime import datetime
@@ -23,6 +22,7 @@ from textual.widgets import Footer, Label, ListItem, ListView, Static
 from ox.builtins.progress import session_changes
 from ox.cli import err_console, load_log
 from ox.data import TrainingLog, TrainingSession
+from ox.editor import editor_command
 from ox.plugins import PLUGINS, PanelsResult, PluginContext, TableResult
 from ox.render import panels_renderable, result_renderable
 from ox.sql_utils import parse_plugin_args
@@ -419,22 +419,6 @@ class OxApp(App):
 
     def on_unmount(self) -> None:
         self.db.close()
-
-
-def editor_command(env, file: Path, line: int) -> list[str] | None:
-    """The command that opens `file` at `line`: `$VISUAL`, else `$EDITOR`, split
-    as a shell would, then `+<line> <file>`. None when neither is set.
-
-    `+N` is the only line form passed; editors that don't take it (VS Code
-    wants `-g file:line`) open the file but not the line.
-
-    Raises:
-        ValueError: The variable's quoting doesn't parse
-    """
-    value = env.get("VISUAL") or env.get("EDITOR")
-    if not value or not (words := shlex.split(value)):
-        return None
-    return [*words, f"+{line}", str(file)]
 
 
 def file_times(paths) -> dict[Path, int | None]:

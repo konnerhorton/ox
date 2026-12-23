@@ -15,7 +15,6 @@ from ox.cli import load_log
 from ox.plugins import load_plugins
 from ox.tui import (
     OxApp,
-    editor_command,
     SessionItem,
     SessionList,
     ordered_sessions,
@@ -492,22 +491,6 @@ def editor_app(path: Path, monkeypatch, fake: FakeEditor, **env) -> OxApp:
 
 
 # AC 5
-def test_editor_command():
-    f = Path("/x/log.ox")
-    assert editor_command({}, f, 3) is None
-    assert editor_command({"EDITOR": ""}, f, 3) is None
-    assert editor_command({"EDITOR": "vi"}, f, 3) == ["vi", "+3", "/x/log.ox"]
-    assert editor_command({"EDITOR": "code -w"}, f, 3) == [
-        "code",
-        "-w",
-        "+3",
-        "/x/log.ox",
-    ]
-    assert editor_command({"EDITOR": "vi", "VISUAL": "nvim"}, f, 1)[0] == "nvim"
-    with pytest.raises(ValueError):
-        editor_command({"EDITOR": "vi 'x"}, f, 1)
-
-
 def test_e_opens_the_included_session(tui_log, monkeypatch):
     fake = FakeEditor()
     app = editor_app(tui_log, monkeypatch, fake, EDITOR="vim -u NONE")
