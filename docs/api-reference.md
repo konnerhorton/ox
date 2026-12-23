@@ -200,6 +200,7 @@ Plugins receive a `PluginContext` and return one of three result types. All are 
 | `rows` | `list[tuple]` |
 | `warnings` | `tuple[str, ...]` |
 | `brief` | `tuple[str, ...]` |
+| `spare` | `tuple[str, ...]` |
 
 ### TextResult
 

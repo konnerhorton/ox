@@ -96,3 +96,17 @@ def test_full_renderable_other_cases():
     assert _plain(full_renderable(Panel("t", TextResult("[/oops]")))) == "[/oops]\n"
     plot = PlotResult(["0123456789", Text("[ab]", style="red")])
     assert _plain(full_renderable(Panel("t", plot)), 6) == "012345\n[ab]\n"
+
+
+def test_spare_columns_go_only_when_the_table_is_too_wide():
+    table = TableResult(
+        ["name", "a", "b", "c"], [("x" * 10, 1, 2, 3)], spare=("a", "c", "gone")
+    )
+
+    def headings(width: int) -> list[str]:
+        return _plain(full_renderable(Panel("t", table)), width).split()[:4]
+
+    widths = {w: [h for h in headings(w) if h in "abc"] for w in range(18, 32)}
+    assert widths[31] == ["a", "b", "c"]
+    assert widths[18] == ["b"]
+    assert ["a", "b"] in widths.values()  # the last spare column goes first

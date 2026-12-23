@@ -314,7 +314,11 @@ def movements_report(
             for r in lapses[:limit]
         ]
         return TableResult(
-            columns, rows, warnings=tuple(dict.fromkeys(warnings)), brief=brief
+            columns,
+            rows,
+            warnings=tuple(dict.fromkeys(warnings)),
+            brief=brief,
+            spare=(columns[-1],),
         )
 
     # The groups' warnings show only where the table is about groups

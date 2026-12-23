@@ -320,7 +320,7 @@ usual gap follow, oldest `last` first, then rows never trained. The ratio orders
 swapping a movement for a variation in the same group doesn't make it overdue. Each group has one row, and so does each
 movement in no group. Overdue rows come first, longest since first; the rest follow, most recently trained first, and
 what was never trained is left out. `-m` and `watch` pick movements, and one that's in a group shows as its group.
-`--by`, `--sort`, `--short` and `--long` don't apply.
+`--by`, `--sort`, `--short` and `--long` don't apply. In the TUI, `days 3m` is left out when the table doesn't fit.
 
 ```
 ox> movements -o overdue
@@ -677,6 +677,9 @@ A `TableResult`, `TextResult` or `PlotResult` may carry a `brief`, a tuple of at
 shows of the result in its small panel, such as `brief=("520 last 7 days", "500 8-week average")`. Don't fit it to a
 width. A lone line that's too long breaks after a comma, and items that still don't fit are left out with a ` …`.
 Without a brief, the panel shows a table's first two rows, or the first two lines that aren't blank.
+
+A `TableResult` may also name `spare` columns, such as `spare=("count",)`: the TUI leaves them out, the last one first,
+when the table is too wide for the space it has. The CLI always prints every column.
 
 A `PanelsResult` is several results side by side, as `summary` shows them. Each `Panel` has a title and either a
 `result` (a table, text or plot; not another `PanelsResult`) or a one-line `error`; a panel with neither shows

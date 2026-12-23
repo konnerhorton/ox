@@ -526,7 +526,8 @@ resize across 100 columns while a plot shows, an edit made in another window, an
 - **AC 2's `test_mix` changed in one place:** `mix`'s 8 weeks are no longer its `--since` flag's default, which the test
   asserted. The tests listing the flags of `mix`, `progress`, `movements`, `volume` and `weighin` gained the new ones.
   No expected output changed.
-- **Seen at 80 columns on the author's log:** the overdue table's names and dates are cut (`deadli…`, `2026-1…`), since
-  it was sized for 80 columns and the pane has 49. `weighin -o stats` is cut the same way.
+- **Seen at 80 columns on the author's log:** the overdue table's names and dates were cut (`deadli…`, `2026-1…`), since
+  it was sized for 80 columns and the pane has 49. The author chose to drop `days 3m` when the table doesn't fit
+  (2026-12-23), through a `spare` field on `TableResult` that any plugin can use. `weighin -o stats` is still cut.
 - **`test_lint.py` before `test_cli_oneshot.py` fails `test_add_needs_a_terminal`,** before this unit too: the REPL
   tests leave a prompt_toolkit input behind. Pytest's own order hides it.

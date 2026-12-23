@@ -1082,3 +1082,22 @@ def test_failed_reload_hides_the_warnings(tmp_path, monkeypatch):
         assert "from the failed load" not in LOAD_WARNINGS
 
     run_app(make_app(path), body)
+
+
+def test_overdue_drops_a_column_in_a_narrow_pane(tmp_path):
+    path = tmp_path / "log.ox"
+    path.write_text(
+        "2026-10-07 T squat-zercher: 60kg 5x5\n2026-10-14 T squat-zercher: 60kg 5x5\n"
+    )
+
+    async def body(app, pilot):
+        wide = "\n".join(screen_lines(app))
+        assert "days 3m" in wide
+        await pilot.resize_terminal(80, 24)
+        await pilot.pause()
+        narrow = "\n".join(screen_lines(app))
+        assert "days 3m" not in narrow
+        assert "squat-zercher" in narrow.split("Movements")[2]
+        assert "2026-10-14" in narrow
+
+    run_app(make_app(path), body)

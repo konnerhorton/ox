@@ -54,12 +54,16 @@ class TableResult:
 
     `brief` is what the TUI's small panels show: at most two plain lines, laid
     out by `ox.render.brief_lines`. Without one they show the first rows.
+
+    `spare` names the columns the TUI may leave out, the last one first, when the
+    table is too wide for its main pane.
     """
 
     columns: list[str]
     rows: list[tuple]
     warnings: tuple[str, ...] = ()
     brief: tuple[str, ...] = ()
+    spare: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

@@ -219,6 +219,27 @@ def brief_renderable(panel: Panel, width: int) -> Text:
     return Text("\n".join(brief_lines(panel.result, width)), no_wrap=True)
 
 
+class _FittedTable:
+    """A table without as many of its `spare` columns as it takes to fit."""
+
+    def __init__(self, result: TableResult):
+        self.result = result
+
+    def __rich_console__(self, console: Console, options: ConsoleOptions):
+        columns, rows = self.result.columns, self.result.rows
+        spare = [c for c in self.result.spare if c in columns]
+        while True:
+            table = result_renderable(TableResult(columns, rows), footer=False)
+            unlimited = options.update(width=10_000)
+            needed = Measurement.get(console, unlimited, table).maximum
+            if not spare or needed <= options.max_width:
+                yield table
+                return
+            i = columns.index(spare.pop())
+            columns = [*columns[:i], *columns[i + 1 :]]
+            rows = [(*row[:i], *row[i + 1 :]) for row in rows]
+
+
 def full_renderable(panel: Panel) -> RenderableType:
     """What the main pane shows: the whole result, then its warnings in full."""
     if panel.error is not None:
@@ -233,6 +254,6 @@ def full_renderable(panel: Panel) -> RenderableType:
             line if isinstance(line, Text) else Text(line) for line in result.lines
         )
     else:
-        body = result_renderable(result, footer=False)
+        body = _FittedTable(result)
     warnings = getattr(result, "warnings", ())
     return Group(body, *(Text(w, style="yellow") for w in warnings))
