@@ -108,3 +108,35 @@ class TestBar:
     def test_returns_nonempty_rows(self):
         lines = plot.bar(["a", "b", "c"], [1.0, 2.0, 3.0], y_label="v")
         assert len(lines) > 3
+
+
+# --- default width (docs/work/tui-panels.md, plan step 4) ---
+
+
+class TestDefaultWidth:
+    DATES = ["2026-01-01", "2026-02-01", "2026-03-01"]
+
+    def _widths(self, **kwargs) -> set[int]:
+        """The widest line of each of the three kinds of plot."""
+        values = [100.0, 110.0, 120.0]
+        series = [plot.Series("a", self.DATES, values)]
+        plots = [
+            plot.scatter(self.DATES, values, y_label="v", **kwargs),
+            plot.multi_series(series, y_label="v", **kwargs),
+            plot.bar(self.DATES, values, y_label="v", **kwargs),
+        ]
+        return {max(len(line) for line in lines) for lines in plots}
+
+    def test_applies_inside_the_block_only(self):
+        with plot.default_width(49):
+            assert self._widths() == {49}
+            assert self._widths(width=40) == {40}
+        assert self._widths() == {60}
+
+    def test_restored_after_an_exception(self):
+        try:
+            with plot.default_width(49):
+                raise RuntimeError
+        except RuntimeError:
+            pass
+        assert self._widths() == {60}

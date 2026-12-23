@@ -8,7 +8,9 @@ The REPL prints it when it starts. Configure it from the log:
     }"
 
 Each panel is a plugin command as typed at the prompt. With no `panels`, the
-defaults show, less any that has no data. `'enabled': False` keeps the summary
+defaults show, less any that has no data. An item may also be a pair of
+commands, `['srpe -o load', 'srpe -o plot']`: the TUI shows the second below the
+first, and `summary` only the first. `'enabled': False` keeps the summary
 off at startup; the `summary` command still prints it.
 """
 
@@ -27,8 +29,23 @@ DEFAULT_PANELS = (
 
 _KEYS = ("enabled", "panels")
 
+Commands = tuple[str, str | None]
+"""A panel's command, and the one the TUI shows below it, if any."""
 
-def _read_config(config: object) -> tuple[bool, list[str], bool, list[str]]:
+_DEFAULTS: list[Commands] = [(command, None) for command in DEFAULT_PANELS]
+
+
+def _read_item(item: object) -> Commands | None:
+    """A `panels` item as commands: one, or a pair of them; None if it's neither."""
+    commands = item if isinstance(item, (list, tuple)) else [item]
+    if not all(isinstance(c, str) and c.strip() for c in commands):
+        return None
+    if isinstance(item, str):
+        return item.strip(), None
+    return (item[0].strip(), item[1].strip()) if len(item) == 2 else None
+
+
+def _read_config(config: object) -> tuple[bool, list[Commands], bool, list[str]]:
     """Read summary's config, warning about and skipping what's wrong.
 
     Args:
@@ -39,12 +56,12 @@ def _read_config(config: object) -> tuple[bool, list[str], bool, list[str]]:
     """
     warnings: list[str] = []
     if config is None:
-        return True, list(DEFAULT_PANELS), True, warnings
+        return True, list(_DEFAULTS), True, warnings
     if not isinstance(config, dict):
         warnings.append(
             f"summary config: expected a dict, got {type(config).__name__}; ignored"
         )
-        return True, list(DEFAULT_PANELS), True, warnings
+        return True, list(_DEFAULTS), True, warnings
 
     for key in config:
         if key not in _KEYS:
@@ -59,18 +76,18 @@ def _read_config(config: object) -> tuple[bool, list[str], bool, list[str]]:
         enabled = True
 
     if "panels" not in config:
-        return enabled, list(DEFAULT_PANELS), True, warnings
+        return enabled, list(_DEFAULTS), True, warnings
     raw = config["panels"]
     if not isinstance(raw, list):
         warnings.append(
             f"summary config: 'panels' must be a list, got {type(raw).__name__}; "
             "using the defaults"
         )
-        return enabled, list(DEFAULT_PANELS), True, warnings
+        return enabled, list(_DEFAULTS), True, warnings
     panels = []
     for i, item in enumerate(raw, start=1):
-        if isinstance(item, str) and item.strip():
-            panels.append(item.strip())
+        if (commands := _read_item(item)) is not None:
+            panels.append(commands)
         else:
             warnings.append(
                 f"summary config: panels item {i} ({item!r}) is not a command; skipped"
@@ -94,6 +111,8 @@ def _run_panel(ctx: PluginContext, command: str, today: date | None) -> Panel:
 def summary_report(ctx: PluginContext, today: date | None = None) -> PanelsResult:
     """Run each configured panel's command and collect the results as panels.
 
+    Of a pair of commands, only the first runs.
+
     Args:
         ctx: Plugin context
         today: Passed to each panel's plugin that takes `today` (for tests)
@@ -102,10 +121,10 @@ def summary_report(ctx: PluginContext, today: date | None = None) -> PanelsResul
         The panels in config order; a default panel with no data is left out.
         Config problems are the result's warnings.
     """
-    _enabled, commands, is_default, warnings = _read_config(
+    _enabled, configured, is_default, warnings = _read_config(
         ctx.log.plugin_config("summary")
     )
-    panels = [_run_panel(ctx, c, today) for c in commands]
+    panels = [_run_panel(ctx, c, today) for c, _second in configured]
     if is_default:
         panels = [p for p in panels if p.error is not None or has_data(p.result)]
     return PanelsResult(tuple(panels), warnings=tuple(warnings))

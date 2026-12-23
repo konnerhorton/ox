@@ -252,3 +252,23 @@ def test_summary_is_listed_by_plugins(tmp_path, capsys):
     _summary(tmp_path)
     show_plugin_list()
     assert "summary" in capsys.readouterr().out
+
+
+# docs/work/tui-panels.md AC 8
+@pytest.mark.parametrize("pair", ["['movements', 'mix']", "('movements', 'mix')"])
+def test_a_pair_shows_only_its_first_command(tmp_path, pair):
+    result = _summary(tmp_path, f"{{'panels': [{pair}, 'progress']}}")
+    assert _titles(result) == ["movements", "progress"]
+    assert result.warnings == ()
+
+
+@pytest.mark.parametrize(
+    "item",
+    ["['movements']", "['movements', 'mix', 'srpe']", "['movements', 3]", "['a', '']"],
+)
+def test_a_list_that_isnt_a_pair_is_skipped(tmp_path, item):
+    result = _summary(tmp_path, f"{{'panels': [{item}, 'progress']}}")
+    assert _titles(result) == ["progress"]
+    assert result.warnings == (
+        f"summary config: panels item 1 ({item}) is not a command; skipped",
+    )
