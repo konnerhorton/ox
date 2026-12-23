@@ -2,7 +2,8 @@
 
 A left column holds the log's panels, each showing its brief, above the
 sessions list, newest first. Either one panel or the sessions list is selected,
-and the main pane shows that panel's full result, or the highlighted session.
+and the main pane shows that panel's full result, or the highlighted session. It
+splits in two when the panel has a second command, or the session has notes.
 The app reads the log and never writes it.
 """
 
@@ -12,7 +13,7 @@ import subprocess
 from datetime import date, datetime
 from pathlib import Path
 
-from rich.console import Group
+from rich.console import RenderableType
 from rich.text import Text
 from textual import events
 from textual.app import App, ComposeResult
@@ -20,12 +21,13 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.widgets import Footer, Label, ListItem, ListView, Static
 
+from ox import plot
 from ox.builtins.summary import PanelPair, tui_panels
 from ox.cli import err_console, load_log
 from ox.config import log_argument
 from ox.data import TrainingLog, TrainingSession
 from ox.editor import editor_command
-from ox.plugins import PluginContext
+from ox.plugins import LOAD_WARNINGS, PLUGINS, USER_PLUGINS, PluginContext
 from ox.render import brief_renderable, full_renderable
 from ox.session_view import notes_renderable, session_renderable
 
@@ -33,6 +35,8 @@ PANEL_ROWS = 4  # a panel's border and two lines
 MIN_SESSIONS_ROWS = 6
 BELOW_ROWS = 2  # the status line and the footer
 PANEL_FRAME = 4  # columns of border and padding around a brief
+PANE_FRAME = 3  # columns of border and scrollbar around the main pane's content
+PANE_BORDER = 2  # rows of border
 
 
 def column_width(width: int) -> int:
@@ -44,6 +48,27 @@ def collapsed(height: int, count: int) -> bool:
     """Whether `count` panels in a column `height` rows high leave the sessions
     list too little room, so that the unselected ones shrink to their title."""
     return count * PANEL_ROWS + MIN_SESSIONS_ROWS > height
+
+
+def plot_width(width: int) -> int:
+    """How wide to draw plots, to fit the main pane without stretching them."""
+    return max(30, min(60, width - column_width(width) - PANE_FRAME))
+
+
+def split(height: int, upper: int, lower: int) -> tuple[int, int]:
+    """The heights of the main pane's two parts, which fill `height` rows.
+
+    The upper one is as tall as its content and the lower gets the rest. When
+    they don't both fit, neither is squeezed below half unless its content is
+    shorter. All heights include the borders.
+
+    Args:
+        height: The rows there are
+        upper: The rows the upper part's content needs
+        lower: The rows the lower part's content needs
+    """
+    top = min(upper, max(height // 2, height - lower))
+    return top, height - top
 
 
 def ordered_sessions(log: TrainingLog) -> list[TrainingSession]:
@@ -144,13 +169,21 @@ class Pane(VerticalScroll, can_focus=False):
     """One bordered part of the main pane. `J` and `K` scroll it, so it takes no
     focus."""
 
+    body: RenderableType = ""
+
     def compose(self) -> ComposeResult:
         yield Static()
 
-    def show(self, title: str, body) -> None:
+    def show(self, title: str, body: RenderableType) -> None:
         self.border_title = Text(title)
         self.body = body
         self.query_one(Static).update(body)
+
+    def rows_needed(self, width: int) -> int:
+        """The rows, borders included, that show the content whole at `width`."""
+        console = self.app.console
+        options = console.options.update(width=width, height=None)
+        return len(console.render_lines(self.body, options)) + PANE_BORDER
 
     def scroll_by(self, lines: int) -> int:
         """Scroll as far as there is to go; return the lines left over."""
@@ -257,8 +290,10 @@ class OxApp(App):
         self.today = today
         self.root = file.resolve().parent
         self.panels: list[PanelPair] = []
+        self.plot_width = plot_width(80)
         self.selection: int | None = None
         self.shown: PanelPair | TrainingSession | None = None
+        self.ready = False
         self.load_count = 0
         self.reload_error: str | None = None
         self.message: str | None = None
@@ -277,7 +312,9 @@ class OxApp(App):
                     empty = Static("No sessions.", id="empty")
                     empty.display = not items
                     yield empty
-            yield Pane(id="main")
+            with Vertical():
+                yield Pane(id="upper")
+                yield Pane(id="lower")
         yield Static(id="status")
         yield Footer()
 
@@ -286,17 +323,48 @@ class OxApp(App):
         await self.show_panels()
         self.select(0 if self.panels else None)
         self.update_status()
+        self.ready = True
         self.set_interval(self.poll_interval, self.check_for_changes)
 
-    async def on_resize(self) -> None:
-        if self.is_mounted:
+    def on_resize(self) -> None:
+        if self.ready:  # the first resize comes before on_mount
+            self.call_next(self.fit_terminal)  # once `size` has the new size
+
+    async def fit_terminal(self) -> None:
+        """Lay everything out again, redrawing the plots if their width changed."""
+        if plot_width(self.size.width) != self.plot_width:
+            await self.rerun_panels()
+        else:
             await self.show_panels()
+        self.fit_panes()
 
     # The panels
 
     def run_panels(self) -> None:
-        """Run every panel's commands on the loaded log."""
-        self.panels, _warnings = tui_panels(self.ctx, self.today)
+        """Run every panel's commands on the loaded log.
+
+        All of them, so that the panels shown later come from this log too, and
+        plots are drawn to fit the main pane.
+        """
+        self.plot_width = plot_width(self.size.width)
+        with plot.default_width(self.plot_width):
+            self.panels, _warnings = tui_panels(self.ctx, self.today)
+
+    async def rerun_panels(self) -> None:
+        """Run the panels again, keeping the selected one if it's still there."""
+        if self.selection is None:
+            self.run_panels()
+            await self.show_panels()
+            return
+        old = self.panels[self.selection]
+        self.run_panels()
+        index, same = self.find_panel(old, self.selection)
+        self.selection = index
+        await self.show_panels()
+        if index is None:
+            self.select(None)
+        else:
+            self.show_selection(keep_scroll=same)
 
     async def show_panels(self) -> None:
         """Fill the left column with a box for each panel, sized for the terminal."""
@@ -365,18 +433,38 @@ class OxApp(App):
         if target is not None and target is self.shown:
             return
         self.shown = target
-        main = self.query_one("#main", Pane)
+        upper, lower = self.query_one("#upper", Pane), self.query_one("#lower", Pane)
+        lower.display = False
         if isinstance(target, PanelPair):
-            main.show(target.title, full_renderable(target.first))
+            upper.show(target.title, full_renderable(target.first))
+            if target.second is not None:
+                lower.show(target.second.title, full_renderable(target.second))
+                lower.display = True
         elif target is not None:
             title = f"{target.date.isoformat()} {target.name or '(no name)'}"
-            body = session_renderable(self.ox_log, target, self.root)
+            upper.show(title, session_renderable(self.ox_log, target, self.root))
             notes = notes_renderable(self.ox_log, target)
-            main.show(title, Group(body, Text(""), notes) if notes else body)
+            if notes is not None:
+                lower.show("Notes", notes)
+                lower.display = True
         else:
-            main.show("Sessions", Text("No sessions.", style="dim"))
+            upper.show("Sessions", Text("No sessions.", style="dim"))
+        self.fit_panes()
         if not keep_scroll:
-            main.to_top()
+            upper.to_top()
+            lower.to_top()
+
+    def fit_panes(self) -> None:
+        """Divide the main pane's height between its parts."""
+        upper, lower = self.query_one("#upper", Pane), self.query_one("#lower", Pane)
+        rows = max(0, self.size.height - BELOW_ROWS)
+        top = rows
+        if lower.display:
+            width = self.size.width - column_width(self.size.width) - PANE_FRAME
+            width = max(1, width)
+            needed = upper.rows_needed(width), lower.rows_needed(width)
+            top, lower.styles.height = split(rows, *needed)
+        upper.styles.height = top
 
     def on_list_view_highlighted(self) -> None:
         if self.selection is None:
@@ -400,7 +488,12 @@ class OxApp(App):
         self.select(None if position == count else position)
 
     def action_scroll_main(self, direction: int) -> None:
-        self.query_one("#main", Pane).scroll_by(direction * self.SCROLL_LINES)
+        """Scroll the main pane, its two parts as one page: down through the
+        upper one and then the lower, and back up the same way."""
+        lines = direction * self.SCROLL_LINES
+        panes = [p for p in self.query(Pane) if p.display]
+        for pane in panes if direction > 0 else reversed(panes):
+            lines = pane.scroll_by(lines)
 
     # Reloading
 
@@ -417,9 +510,11 @@ class OxApp(App):
         retried until a file changes again.
         """
         self.load_count += 1
+        registry = dict(PLUGINS), set(USER_PLUGINS), list(LOAD_WARNINGS)
         try:
             log, db, ctx = load_log(self.file)
         except Exception as e:
+            restore_plugins(*registry)  # the panels still run on the old log
             self.mtimes = file_times(self.mtimes)
             self.reload_error = str(e) or type(e).__name__
             self.update_status()
@@ -431,16 +526,9 @@ class OxApp(App):
         self.loaded_at = datetime.now()
 
         same_session = await self.replace_sessions()
-        old = self.panels[self.selection] if self.selection is not None else None
-        self.run_panels()
-        same_panel = False
-        if old is not None:
-            self.selection, same_panel = self.find_panel(old, self.selection)
-        await self.show_panels()
-        if old is not None and self.selection is None:
-            self.select(None)  # no panels are left
-        else:
-            self.show_selection(keep_scroll=same_session if old is None else same_panel)
+        await self.rerun_panels()
+        if self.selection is None:
+            self.show_selection(keep_scroll=same_session)
         self.update_status()
 
     async def replace_sessions(self) -> bool:
@@ -545,6 +633,17 @@ class OxApp(App):
 
     def on_unmount(self) -> None:
         self.db.close()
+
+
+def restore_plugins(
+    plugins: dict[str, dict], user_plugins: set[str], warnings: list[str]
+) -> None:
+    """Put the plugin registry back as it was before a load that failed."""
+    PLUGINS.clear()
+    PLUGINS.update(plugins)
+    USER_PLUGINS.clear()
+    USER_PLUGINS.update(user_plugins)
+    LOAD_WARNINGS[:] = warnings
 
 
 def file_times(paths) -> dict[Path, int | None]:

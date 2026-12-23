@@ -28,7 +28,9 @@ from ox.tui import (
     collapsed,
     column_width,
     ordered_sessions,
+    plot_width,
     session_label,
+    split,
 )
 
 LOG = """\
@@ -130,7 +132,7 @@ def plain(renderable, width: int = 100) -> str:
 
 
 def pane_text(app: OxApp) -> str:
-    return plain(app.query_one("#main").body)
+    return plain(app.query_one("#upper").body)
 
 
 def title(widget) -> str:
@@ -139,7 +141,27 @@ def title(widget) -> str:
 
 
 def pane_title(app: OxApp) -> str:
-    return title(app.query_one("#main"))
+    return title(app.query_one("#upper"))
+
+
+def lower_text(app: OxApp) -> str | None:
+    """What the lower pane shows, or None when the main pane isn't split."""
+    lower = app.query_one("#lower")
+    return plain(lower.body) if lower.display else None
+
+
+def heights(app: OxApp) -> tuple[int, int]:
+    return tuple(app.query_one(pane).outer_size.height for pane in ("#upper", "#lower"))
+
+
+def scrolls(app: OxApp) -> tuple[int, int]:
+    return tuple(round(app.query_one(p).scroll_y) for p in ("#upper", "#lower"))
+
+
+def screen_lines(app: OxApp) -> list[str]:
+    """The screen's text as drawn."""
+    strips = app.screen._compositor.render_strips()
+    return ["".join(segment.text for segment in strip) for strip in strips]
 
 
 def boxes(app: OxApp) -> list[tuple[str, str]]:
@@ -559,6 +581,8 @@ def test_start_shows_the_default_panels(full_log):
         text = pane_text(app)
         assert ["last 7 days", "200", "from 2026-10-25"] in cells(text)
         assert "row(s)" not in text
+        assert title(app.query_one("#lower")) == "srpe -o plot --latest 6m"
+        assert "█" in lower_text(app)
         assert len(list_items(app)) == 3
 
     run_app(make_app(full_log), body)
@@ -701,6 +725,8 @@ def test_80_by_24(full_log):
         assert [b.outer_size.height for b in app.query(PanelBox)] == [4] * 4
         assert app.query_one("#sessions-box").outer_size.height == 6
         assert boxes(app) == FULL_BOXES
+        top = next(line for line in screen_lines(app) if "┌" in line)
+        assert top.rstrip(" │").endswith("┐")
 
     run_app(make_app(full_log), body, size=(80, 24))
 
@@ -802,3 +828,183 @@ def test_failed_reload_keeps_every_panel(full_log, monkeypatch):
         assert "185.2" in pane_text(app)
 
     run_app(make_app(full_log), body)
+
+
+# --- The split main pane ---
+
+
+def test_plot_width():
+    # Terminal, less the column, the border and the scrollbar; never over 60
+    assert [plot_width(w) for w in (40, 80, 91, 99, 100, 200)] == [
+        30,
+        49,
+        60,
+        60,
+        60,
+        60,
+    ]
+
+
+@pytest.mark.parametrize(
+    "upper, lower, expected",
+    [
+        (10, 20, (10, 30)),  # both fit: the lower gets the rest
+        (10, 60, (10, 30)),  # only the lower is too tall
+        (60, 10, (30, 10)),  # only the upper is
+        (60, 60, (20, 20)),  # both are: half each
+        (25, 18, (22, 18)),  # just over: the lower's content still fits
+    ],
+)
+def test_split(upper, lower, expected):
+    assert split(40, upper, lower) == expected
+
+
+def test_split_fills_the_height(full_log):
+    async def body(app, pilot):
+        assert sum(heights(app)) == 38
+        await pilot.press("2")
+        await pilot.pause()
+        assert lower_text(app) is None
+        assert heights(app)[0] == 38
+
+    run_app(make_app(full_log), body)
+
+
+# panels AC 13
+@pytest.mark.parametrize("start", ["1", "0"])
+def test_j_and_k_scroll_both_parts_as_one_page(tmp_path, start):
+    movements = "".join(f'm{i}: BW 1x5 "note {i}"\n' for i in range(30))
+    path = tmp_path / "log.ox"
+    path.write_text(
+        "@plugin \"summary\" \"{'panels': [['movements', 'movements -n 25']]}\"\n"
+        f"@session\ndate: 2026-10-30\nname: long\n{movements}@end\n"
+    )
+
+    async def body(app, pilot):
+        await pilot.press(start)
+        await pilot.pause()
+        assert heights(app) == (19, 19)
+        ends = tuple(app.query_one(p).max_scroll_y for p in ("#upper", "#lower"))
+        assert min(ends) > 3
+        # Three lines a press, those left over at the end going to the lower part
+        total = 0
+        while total < sum(ends):
+            await pilot.press("J")
+            await pilot.pause()
+            total = min(total + 3, sum(ends))
+            upper = min(total, ends[0])
+            assert scrolls(app) == (upper, total - upper)
+        await pilot.press("J")
+        assert scrolls(app) == ends
+        while total > 0:
+            await pilot.press("K")
+            await pilot.pause()
+            total = max(total - 3, 0)
+            lower = max(0, ends[1] - (sum(ends) - total))
+            assert scrolls(app) == (total - lower, lower)
+
+    run_app(make_app(path), body)
+
+
+def test_a_new_selection_starts_at_the_top(full_log):
+    async def body(app, pilot):
+        await pilot.press("4", "J", "J")
+        await pilot.pause()
+        assert sum(scrolls(app)) > 0
+        kept = scrolls(app)
+        await app.reload()
+        await pilot.pause()
+        assert scrolls(app) == kept  # the same panel after a reload
+        await pilot.press("1")
+        await pilot.pause()
+        assert scrolls(app) == (0, 0)
+
+    run_app(make_app(full_log), body, size=(80, 24))
+
+
+# panels AC 16
+def test_notes_in_the_lower_pane(full_log):
+    text = full_log.read_text().replace("name: b [x]", 'name: b [x]\nnote: "slow"')
+    full_log.write_text(text + '\n2026-10-30 note "rain"\n')
+
+    async def body(app, pilot):
+        await pilot.press("0")
+        await pilot.pause()
+        assert title(app.query_one("#lower")) == "Notes"
+        assert lower_text(app) == "slow\nrain\n"
+        await pilot.press("j")
+        await pilot.pause()
+        assert lower_text(app) is None
+
+    run_app(make_app(full_log), body)
+
+
+# panels AC 18
+def test_resize_redraws_the_plots(full_log):
+    def plot_columns(app) -> int:
+        return max(len(line) for line in lower_text(app).splitlines())
+
+    async def body(app, pilot):
+        await pilot.press("4")
+        await pilot.pause()
+        assert plot_columns(app) == 60
+        await pilot.resize_terminal(80, 24)
+        await pilot.pause()
+        assert plot_columns(app) == 49
+        assert (selected_boxes(app), pane_title(app)) == (["4 Weight"], "Weight")
+        assert app.query_one("#column").size.width == 28
+        assert sum(heights(app)) == 22
+
+    run_app(make_app(full_log), body)
+
+
+# panels AC 19
+def test_failed_reload_then_a_resize_changes_nothing(full_log):
+    """The load fails late, after it has replaced the plugin registry."""
+    (full_log.parent / "mine.py").write_text(USER_PLUGIN)
+    good = '@plugin "mine.py"\n' + full_log.read_text()
+    full_log.write_text(good)
+    with_panels(full_log, "['mine', 'weighin']")
+    twice = '2026-10-01 query "q" "SELECT 1"\n' * 2
+    broken = full_log.read_text().replace('@plugin "mine.py"\n', twice)
+
+    async def body(app, pilot):
+        before = boxes(app)
+        assert before[0] == ("1 mine", "first\nsecond")
+        full_log.write_text(broken)
+        await app.reload()
+        await pilot.pause()
+        assert status(app).startswith("reload failed: ")
+        await pilot.resize_terminal(80, 24)
+        await pilot.press("2", "1")
+        await pilot.pause()
+        assert boxes(app) == before
+        assert pane_text(app).split() == ["first", "second", "third"]
+
+    run_app(make_app(full_log), body)
+
+
+# panels AC 25
+def test_old_data_says_so(tmp_path):
+    path = tmp_path / "old.ox"
+    path.write_text(
+        "@plugin \"mix\" \"{'categories': {'legs': ['squat']}}\"\n\n"
+        "2026-07-01 W 186lb\n2026-07-12 W 185.2lb\n\n"
+        "@session\ndate: 2026-04-20\nsrpe: 5 PT60M\nsquat: 100kg 5x5\n@end\n\n"
+        "@session\ndate: 2026-04-30\nsrpe: 5 PT60M\nsquat: 100kg 5x5\n@end\n"
+    )
+
+    async def body(app, pilot):
+        briefs = dict(boxes(app))
+        assert briefs["3 Mix"] == "legs 100%\nnone in last 8 weeks"
+        assert briefs["4 Weight"] == "185.2 lb on 2026-07-12\nnone in last 3 months"
+        assert ["last 7 days", "0", "from 2026-10-25"] in cells(pane_text(app))
+        assert "█" in lower_text(app)
+        assert "2026-04-26" in lower_text(app)  # the week of the last session
+        await pilot.press("4")
+        await pilot.pause()
+        assert pane_text(app).splitlines()[-1] == (
+            "no weigh-ins in the last 3 months; showing the 3 months to 2026-07-12"
+        )
+
+    run_app(make_app(path), body)
