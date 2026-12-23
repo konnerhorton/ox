@@ -126,3 +126,8 @@ living doc and delete it here.
 
 - [ ] **#32 `/` to filter the TUI's sessions list** by session or movement name. The author's list is over 1,200 lines
   long. Trigger: `tui-panels` is done and finding an old session is still slow.
+
+- [ ] **#33 Gaps in `srpe -o plot`.** It draws a bar only for a week that has sRPE, side by side with the next, so a
+  break doesn't show: 6 months of the author's log is 19 bars for about 26 weeks. Every week in the window should have
+  its place, and a week with no sessions should look different from one whose sessions have no `srpe:`. Trigger:
+  `tui-panels` is done.

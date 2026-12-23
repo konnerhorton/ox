@@ -119,7 +119,8 @@ my training stand?". Terms are in `GLOSSARY.md`.
 
 ## Spec
 
-🟡 marks a choice the intent doesn't make, for the review to confirm or change.
+The choices the intent didn't make were settled with the author on 2026-12-23. That review added `--latest`
+(decision 15) and changed the TUI's default windows to use it.
 
 ### Changes
 - **`src/ox/plugins.py`:** `run_command` (decision 1). `TableResult`, `TextResult` and `PlotResult` gain
@@ -128,11 +129,13 @@ my training stand?". Terms are in `GLOSSARY.md`.
   look, in the CLI and in the TUI.
 - **`src/ox/data.py`:** `TrainingLog.last_session` (decision 13).
 - **`src/ox/plot.py`:** a default width the caller can set (decision 11).
+- **`src/ox/sql_utils.py`:** the `--latest` flag (decision 15), taken by `volume`, `e1rm`, `weighin`, `srpe`, `mix` and
+  `progress`.
 - **Builtins:** `summary` reads pairs; `movements` gains `-o overdue`; `mix` gains `-o waffle`; `srpe`, `mix`,
   `movements` and `weighin` supply briefs; `progress` shares its movement pairing with the session table.
 - **`src/ox/tui.py`:** the new layout. `home_renderable`, `detail_renderable` and `previous_session` go.
 - **`src/ox/cli.py`, `src/ox/add.py`:** call `run_command` and `last_session` in place of their own copies.
-- **`SPEC.md` "Plugins" and "CLI", `GLOSSARY.md` "Lower pane":** text in this commit.
+- **`SPEC.md` "Plugins" and "CLI", `GLOSSARY.md` "Lower pane":** text in the spec commits.
 - **At close:** `docs/plugins.md`, `docs/cli-reference.md`, `CHANGELOG.md`, `STATUS.md`.
 
 ### Decisions
@@ -141,7 +144,7 @@ my training stand?". Terms are in `GLOSSARY.md`.
    usage line. It holds the lookup, `--help`, the required-flag check, parsing, passing `today` to a plugin that takes
    it, and catching exceptions. Exit codes and where text prints stay in `cli.py`. "Can't be a panel" (`summary`, or a
    plugin that returns panels) stays in `summary.py`.
-   - 🟡 One visible change: a panel command with `--help` shows its usage line, where it says `Unknown flag: --help` now.
+   - One visible change: a panel command with `--help` shows its usage line, where it says `Unknown flag: --help` now.
 2. **A brief is plain text, laid out by `ox.render`,** because a plugin doesn't know the panel's width.
    - Each string is a line, and lines after the second are ignored. A line too long for the panel breaks after a comma
      (the comma is dropped) into the second line, if that's free. What still doesn't fit is dropped whole, item by
@@ -154,12 +157,18 @@ my training stand?". Terms are in `GLOSSARY.md`.
    |---|---|---|
    | `srpe` | `-o load` | `520 last 7 days`, then `500 8-week average` (left out when there's no full week) |
    | `mix` | every output | `strength 60%, conditioning 30%, skill 10%`: largest first, rounded as the waffle is, 0% left out |
-   | `movements` | every output | `run 20 days`, then `swing 17 days`; with more overdue, `swing 17 days, +2 more`; with none, `nothing overdue` |
+   | `movements` | every output | `run 20 days`, then `swing 17 days`; with more overdue, `swing 17 days, +2 more`; with none, `nothing overdue`; with no training in the last `3m`, `nothing trained in 3 months` |
    | `weighin` | every output | `185.2 lb latest`, then `+0.2 lb per week` (left out when there's no trend) |
 
    - `mix` with no sRPE load in its window, and any of these with no data, supplies no brief.
-   - 🟡 `weighin`'s trend is for the scale of the latest weigh-in. Scales read differently, so a trend across all of
-     them can come only from switching scales.
+   - `weighin`'s trend is for the scale of the latest weigh-in. Scales read differently, so a trend across all of
+     them can come only from switching scales. After a switch there's no trend until the new scale has weigh-ins on two
+     days.
+   - When `--latest` shows old data (decision 15), `weighin` says `185.2 lb on 2026-07-12`, then
+     `none in last 3 months`, with no trend. `mix` puts its shares on the first line and `none in last 8 weeks` on the
+     second.
+   - `movements`' brief covers what `-m` or `watch` picks, or everything with neither, whatever the output and also with
+     `--by group`.
 4. **`movements -o overdue`** lists groups, and the movements in no group, each on one row. `-o table`, the default, is
    today's output.
    - **Overdue** means both: training days in two adjacent Sunday–Saturday weeks, counting only days in the last `3m`;
@@ -169,7 +178,7 @@ my training stand?". Terms are in `GLOSSARY.md`.
      table is 93 columns wide on the author's log, and this one has to fit in 80.
    - **Order:** overdue rows first, longest since first. The rest follow, most recently trained first. Ties break by
      name. Movements never trained are left out.
-   - 🟡 `watch` and `-m` pick movements, and a picked movement in a group shows as its group. `-n` applies to the rows,
+   - `watch` and `-m` pick movements, and a picked movement in a group shows as its group. `-n` applies to the rows,
      not to the brief. `--by`, `--sort`, `--short` and `--long` don't apply, and a value other than their default is an
      error.
    - A movement in two groups counts for both.
@@ -188,16 +197,17 @@ my training stand?". Terms are in `GLOSSARY.md`.
 
    | title | first | second |
    |---|---|---|
-   | Load | `srpe -o load` | `srpe -o plot --since 6m` 🟡 |
+   | Load | `srpe -o load` | `srpe -o plot --latest 6m` |
    | Movements | `movements -o overdue` | |
-   | Mix | `mix` | `mix -o waffle` |
-   | Weight | `weighin -o stats --since 3m` 🟡 | `weighin -o plot --since 6m` 🟡 |
+   | Mix | `mix --latest 8w` | `mix -o waffle --latest 8w` |
+   | Weight | `weighin -o stats --latest 3m` | `weighin -o plot --latest 6m` |
 
-   - 🟡 The windows aren't in the intent. Without them the bars and the weight trend cover the whole log (20 months of
-     weigh-ins on the author's), which doesn't answer "where does my training stand?". The cost: Weight is left out
-     after 3 months with no weigh-in.
-   - 🟡 Panels from a config are titled with their first command, as in the CLI. Only the defaults have names.
-   - 🟡 A user plugin named `summary` no longer changes the TUI, which needs commands and not a finished result. It
+   - Without windows the bars and the weight trend cover the whole log (20 months of weigh-ins on the author's), which
+     doesn't answer "where does my training stand?". They use `--latest`, so that opening the TUI after months off
+     shows what the author was last doing. Load's table counts from today: after a break, 0 in the last 7 days is true.
+   - Weight is left out only when the log has no weigh-ins.
+   - Panels from a config are titled with their first command, as in the CLI. Only the defaults have names.
+   - A user plugin named `summary` no longer changes the TUI, which needs commands and not a finished result. It
      still replaces the CLI's.
    - `'enabled': False` still doesn't affect the TUI (TODO #29).
 7. **The left column.** A panel is always 4 rows (border and two lines), so nothing moves when a brief gets shorter.
@@ -206,7 +216,7 @@ my training stand?". Terms are in `GLOSSARY.md`.
    - The column is 36 wide, or 28 when the terminal is under 100 columns.
    - Panels are numbered from 1. One past the ninth has no number and is reached with `Tab`.
 8. **Selection.** Exactly one panel or the sessions list is selected, shown by its border, and the main pane follows it.
-   - `Tab` and `Shift+Tab` go round in screen order, the sessions list last. 🟡 Clicking a panel selects it.
+   - `Tab` and `Shift+Tab` go round in screen order, the sessions list last. Clicking a panel selects it.
    - `0` highlights the session that was highlighted last, or the newest. `j`, `k`, the arrows, `Home`, `End` and
      `PgUp`/`PgDn` do nothing while a panel is selected.
    - With no panels, the app opens on the sessions list, and `Esc` goes there.
@@ -214,9 +224,9 @@ my training stand?". Terms are in `GLOSSARY.md`.
    Each has one border and no box inside it.
    - Heights: if both fit, the upper one is as tall as its content and the lower one gets the rest. If not, neither is
      squeezed below half unless its content is shorter: `upper = min(content, max(half, all − lower content))`.
-   - 🟡 `J`/`K` scroll 3 lines, and treat the two as one page: `J` scrolls the upper one to its end and then the lower
+   - `J`/`K` scroll 3 lines, and treat the two as one page: `J` scrolls the upper one to its end and then the lower
      one, and `K` goes back the same way.
-   - 🟡 Warnings show in full, in yellow, *below* the result. `mix` has 22 on the author's log, which would push the
+   - Warnings show in full, in yellow, *below* the result. `mix` has 22 on the author's log, which would push the
      table off the screen.
    - A new selection starts at the top. A reload that keeps the selection keeps the scroll position.
 10. **A session** shows a header (name or `(no name)`, date, `planned`, format, `file:line`), then one table.
@@ -230,11 +240,13 @@ my training stand?". Terms are in `GLOSSARY.md`.
       column, and a dim line says `First session named <name>.` or `No name, so nothing to compare.`
     - **The lower pane** is titled `Notes`: the session's notes, the sRPE note as `srpe: …`, movement notes as
       `<movement>: …`, then the log's dated notes from that day. With none, there is no lower pane.
-11. **Commands run at load, at each reload, and when the width for plots changes.** 🟡 Plots are 60 columns wide and the
+11. **Commands run at load, at each reload, and when the width for plots changes.** Plots are 60 columns wide and the
     main pane at 80×24 has about 49, so a plot would lose its right edge, which is the most recent weeks. The TUI sets
     `ox.plot`'s default width to the pane's, between 30 and 60, while it runs the commands. A plugin that passes its own
     `width` isn't affected. All eight default commands take about 40 ms on the author's log. Every rerun uses the last
     good log, so a failed reload still changes nothing. Plot height stays 22 rows and scrolls.
+    - A panel command that writes a file (`wendler531 --file`) writes again at each run, and one that writes to the log
+      reloads without end. ox can't tell which plugins write, so the plugin docs say not to use one as a panel.
 12. **The status line** adds plugin warnings, in yellow, after the parse errors and joined by ` · `: the first of them,
     then ` (+2 more)`. They are the load warnings (a config that doesn't parse, or for an unknown plugin) and
     `summary`'s own config warnings. Other plugins' config warnings show with their panels. A failed reload and messages
@@ -243,6 +255,18 @@ my training stand?". Terms are in `GLOSSARY.md`.
     load order, optionally only those before a given session. `add`, `progress` and the session table all use it.
 14. **The footer** lists `1-4 panel` (the real range; absent with no panels), `0 sessions`, `J/K scroll`, `e edit` and
     `q quit`.
+15. **`--latest <count and unit>` is a third shared window flag,** beside `--since` and `--until`: `--latest 3m` is the
+    3 months up to the newest data. `--since` keeps counting from today.
+    - It counts back from the newest completed session, or for `weighin` the newest weigh-in, on or before today. The
+      training plugins use the newest session whatever it holds, so `volume -m squat --latest 3m` is the last 3 months
+      trained, and every plugin shows the same dates.
+    - The window ends on that day, and starts as `--since` would counted from it. For `srpe -o load` that day is the
+      as-of date. With no data to count from, it counts from today.
+    - With `--since` or `--until` it's an error, and so is a date as its value. It replaces `mix`'s default of 8 weeks
+      and, like `--since`, lifts `progress`'s default limit.
+    - **Old data says so.** When the same window counted from today would hold no session (or weigh-in), a table carries
+      a warning: `no sessions in the last 8 weeks; showing the 8 weeks to 2026-04-30`. Plots can't (TODO #21).
+    - `movements` doesn't take it: "days since" only makes sense from today.
 
 ### Acceptance criteria
 TUI criteria use `App.run_test()` with a log in `tmp_path`, at 120×40 unless they say otherwise. "Today" is
@@ -271,6 +295,7 @@ TUI criteria use `App.run_test()` with a log in `tmp_path`, at 120×40 unless th
 
    The overdue rows are `run`, `swing`, `press`, in that order, and `pull` has one row. The brief is `run 20 days` and
    `swing 17 days, +1 more`. Without the group, `pull-up` is overdue. A planned session changes none of this.
+   With "today" moved to 2027-03-31 the brief is `nothing trained in 3 months`, and every group still has its row.
 5. **Overdue flags:** `-m pull-up` gives the `pull` row only. `-o overdue --sort last` is an error, and so is `-o nope`.
 6. **Waffle:** shares of 50.6, 30.7 and 18.7% give 50, 31 and 19 squares (floors of 50, 30 and 18 leave 2, which go to
    the two largest remainders). Three equal shares give 34, 33 and 33, the first in the config getting 34. The squares
@@ -308,3 +333,16 @@ TUI criteria use `App.run_test()` with a log in `tmp_path`, at 120×40 unless th
 21. **Read-only:** the existing test still holds after visiting every panel and session.
 22. **By eye,** on the author's log at 120×40 and 80×24, with nothing from it committed: each panel, a session with
     notes, and the waffle's colours on a dark and a light background.
+
+**`--latest`**
+
+23. **Window:** with the newest completed session on 2026-04-30, `mix --latest 8w` covers 2026-03-06 to 2026-04-30 and
+    warns `no sessions in the last 8 weeks; showing the 8 weeks to 2026-04-30`. With a session on 2026-10-30 it covers
+    2026-09-05 to 2026-10-30 and doesn't warn. All six plugins take the flag. A planned or a future session doesn't move
+    the window. `weighin` counts from the newest weigh-in, whatever the sessions.
+24. **Errors:** `--latest` with `--since` or `--until`, `--latest 2026-01-01` and `--latest 8x` each fail with a message
+    naming `--latest`.
+25. **Old data in the TUI:** with the newest weigh-in on 2026-07-12, the Weight panel says `185.2 lb on 2026-07-12` and
+    `none in last 3 months`, and the main pane has the stats with the warning below them. With the last session on
+    2026-04-30, Load's table says 0 for the last 7 days above bars that end in that week, and Mix's brief ends in
+    `none in last 8 weeks`. The CLI `summary` still runs its own five commands.
