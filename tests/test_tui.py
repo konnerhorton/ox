@@ -1,4 +1,7 @@
-"""The full-screen interface, `ox <file> tui` (docs/work/tui.md acceptance criteria).
+"""The full-screen interface, `ox <file> tui`.
+
+"AC n" is an acceptance criterion of docs/work/tui.md, and "panels AC n" one of
+docs/work/tui-panels.md.
 
 `App.run_test()` is async and the dev group has no async test plugin, so each
 test wraps an async body in `asyncio.run`.
@@ -7,17 +10,23 @@ test wraps an async body in `asyncio.run`.
 import asyncio
 import os
 import re
+from datetime import date
 from pathlib import Path
 
 import pytest
 from rich.console import Console
+from rich.text import Text
+from textual import events
 
 from ox.cli import load_log
 from ox.plugins import load_plugins
 from ox.tui import (
     OxApp,
+    PanelBox,
     SessionItem,
     SessionList,
+    collapsed,
+    column_width,
     ordered_sessions,
     session_label,
 )
@@ -81,9 +90,12 @@ def tui_log(tmp_path) -> Path:
     return path
 
 
-def make_app(path: Path) -> OxApp:
+OCT31 = date(2026, 10, 31)  # a Saturday
+
+
+def make_app(path: Path, today: date | None = OCT31) -> OxApp:
     log, db, ctx = load_log(path)
-    app = OxApp(path, log, db, ctx)
+    app = OxApp(path, log, db, ctx, today=today)
     app.poll_interval = 3600  # tests call check_for_changes() themselves
     return app
 
@@ -118,7 +130,27 @@ def plain(renderable, width: int = 100) -> str:
 
 
 def pane_text(app: OxApp) -> str:
-    return plain(app.query_one("#pane").content)
+    return plain(app.query_one("#main").body)
+
+
+def title(widget) -> str:
+    """A widget's border title as it shows (Textual keeps it as escaped markup)."""
+    return Text.from_markup(widget.border_title).plain
+
+
+def pane_title(app: OxApp) -> str:
+    return title(app.query_one("#main"))
+
+
+def boxes(app: OxApp) -> list[tuple[str, str]]:
+    """Each small panel's title and brief, top to bottom."""
+    return [(title(b), b.content.plain) for b in app.query(PanelBox)]
+
+
+def selected_boxes(app: OxApp) -> list[str]:
+    """The titles of the boxes drawn as selected."""
+    column = [*app.query(PanelBox), app.query_one("#sessions-box")]
+    return [title(b) for b in column if b.has_class("-selected")]
 
 
 def cells(text: str) -> list[list[str]]:
@@ -167,20 +199,6 @@ def test_empty_log_says_no_sessions(tmp_path):
     run_app(make_app(path), body)
 
 
-# AC 2
-def test_home_at_start(tui_log):
-    async def body(app, pilot):
-        assert app.query_one(SessionList).index is None
-        assert app.query_one("#main").border_title == "Summary"
-        text = pane_text(app)
-        assert "progress -n 3" in text
-        assert "nosuch -x" in text
-        assert "unknown plugin: nosuch" in text
-        assert app.is_running
-
-    run_app(make_app(tui_log), body)
-
-
 # AC 12
 def test_q_quits_with_zero(tui_log):
     app = make_app(tui_log)
@@ -197,98 +215,6 @@ def test_fixture_has_no_parse_errors(tui_log):
     log, db, _ = load_log(tui_log)
     db.close()
     assert log.diagnostics == ()
-
-
-def detail_at(app: OxApp, index: int) -> str:
-    """Set the highlight to `index` and return the pane's text."""
-    app.query_one(SessionList).index = index
-    return pane_text(app)
-
-
-# AC 3
-def test_down_shows_the_newest_session(tui_log):
-    async def body(app, pilot):
-        await pilot.press("down")
-        await pilot.pause()
-        assert app.query_one(SessionList).index == 0
-        assert app.query_one("#main").border_title == "2026-11-20 upper"
-        text = pane_text(app)
-        assert text.splitlines()[0] == "upper  2026-11-20  planned  log.ox:19"
-        assert "last time (2026-11-08)" in text
-        assert ["pullup", "BW 3x10", "BW 3x8"] in cells(text)
-        assert ["dip", "BW 3x8", "BW 3x8"] in cells(text)
-
-    run_app(make_app(tui_log), body)
-
-
-@pytest.mark.parametrize("key", ["j", "k", "up"])
-def test_any_first_move_highlights_the_newest(tui_log, key):
-    async def body(app, pilot):
-        await pilot.press(key)
-        await pilot.pause()
-        assert app.query_one(SessionList).index == 0
-
-    run_app(make_app(tui_log), body)
-
-
-def test_detail_cases(tui_log):
-    async def body(app, pilot):
-        await pilot.press("j", "j")
-        await pilot.pause()
-        text = pane_text(app)
-        assert text.splitlines()[0] == "(no name)  2026-11-08  log.ox:17"
-        assert "No name, so nothing to compare." in text
-
-        await pilot.press("j")
-        await pilot.pause()
-        text = pane_text(app)
-        assert "last time (2026-11-01)" in text
-        assert ["pullup", "BW 3x8", "BW 3x5"] in cells(text)
-
-        await pilot.press("j")
-        await pilot.pause()
-        text = pane_text(app)
-        assert text.splitlines()[0] == "lower  2026-11-05  more.ox:3"
-        assert "First session named lower." in text
-
-        await pilot.press("end")
-        await pilot.pause()
-        assert app.query_one(SessionList).index == 4
-        assert "First session named upper." in pane_text(app)
-
-        await pilot.press("home")
-        await pilot.pause()
-        assert app.query_one(SessionList).index == 0
-
-    run_app(make_app(tui_log), body)
-
-
-# AC 4
-def test_escape_goes_home(tui_log):
-    async def body(app, pilot):
-        await pilot.press("down", "down")
-        await pilot.pause()
-        assert app.selected is not None
-        await pilot.press("escape")
-        await pilot.pause()
-        assert app.query_one(SessionList).index is None
-        assert app.selected is None
-        assert app.query_one("#main").border_title == "Summary"
-        assert "progress -n 3" in pane_text(app)
-        await pilot.press("down")
-        await pilot.pause()
-        assert app.query_one(SessionList).index == 0
-
-    run_app(make_app(tui_log), body)
-
-
-def test_tab_moves_focus_to_the_main_pane(tui_log):
-    async def body(app, pilot):
-        assert app.focused is app.query_one(SessionList)
-        await pilot.press("tab")
-        assert app.focused is app.query_one("#main")
-
-    run_app(make_app(tui_log), body)
 
 
 # AC 8
@@ -325,7 +251,7 @@ def test_failed_reload_keeps_the_last_good_log(tui_log, monkeypatch):
     import ox.tui
 
     async def body(app, pilot):
-        await pilot.press("down")
+        await pilot.press("0")
         await pilot.pause()
         before = pane_text(app)
 
@@ -353,50 +279,38 @@ def test_failed_reload_keeps_the_last_good_log(tui_log, monkeypatch):
 # AC 10
 def test_reload_keeps_the_highlighted_session(tui_log):
     async def body(app, pilot):
-        await pilot.press("down", "down", "down")
+        await pilot.press("0", "down", "down")
         await pilot.pause()
-        assert app.selected.date.isoformat() == "2026-11-08"
-        assert app.selected.name == "upper"
+        assert app.selected_session().date.isoformat() == "2026-11-08"
+        assert app.selected_session().name == "upper"
 
         append(tui_log, "\n2026-10-01 T row: 50kg 3x10\n")
         await app.check_for_changes()
         await pilot.pause()
-        assert app.selected.name == "upper"
-        assert app.selected.date.isoformat() == "2026-11-08"
+        assert app.selected_session().name == "upper"
+        assert app.selected_session().date.isoformat() == "2026-11-08"
         assert app.query_one(SessionList).index == 2
 
         append(tui_log, "\n2026-11-25 T row: 50kg 3x10\n")
         await app.check_for_changes()
         await pilot.pause()
-        assert app.selected.name == "upper"
+        assert app.selected_session().name == "upper"
         assert app.query_one(SessionList).index == 3
-        assert app.query_one("#main").border_title == "2026-11-08 upper"
+        assert pane_title(app) == "2026-11-08 upper"
 
     run_app(make_app(tui_log), body)
 
 
 def test_reload_falls_back_to_the_same_position(tui_log):
     async def body(app, pilot):
-        await pilot.press("end")
+        await pilot.press("0", "end")
         await pilot.pause()
         tui_log.write_text(LOG.replace("date: 2026-11-01", "date: 2026-11-02"))
         os.utime(tui_log, ns=(0, tui_log.stat().st_mtime_ns + 1_000_000_000))
         await app.check_for_changes()
         await pilot.pause()
         assert app.query_one(SessionList).index == 4
-        assert app.selected.date.isoformat() == "2026-11-02"
-
-    run_app(make_app(tui_log), body)
-
-
-def test_reload_from_home_stays_home(tui_log):
-    async def body(app, pilot):
-        append(tui_log, "\n2026-11-25 T row: 50kg 3x10\n")
-        await app.check_for_changes()
-        await pilot.pause()
-        assert app.query_one(SessionList).index is None
-        assert app.selected is None
-        assert "progress -n 3" in pane_text(app)
+        assert app.selected_session().date.isoformat() == "2026-11-02"
 
     run_app(make_app(tui_log), body)
 
@@ -431,7 +345,7 @@ def test_read_only(tui_log):
     app = make_app(tui_log)
 
     async def body(app, pilot):
-        await pilot.press("down", "j", "end", "escape", "tab", "down")
+        await pilot.press("0", "j", "end", "escape", "tab", "J", "K")
         await app.reload()
         await pilot.pause()
         await pilot.press("q")
@@ -470,9 +384,9 @@ def test_e_opens_the_included_session(tui_log, monkeypatch):
     app = editor_app(tui_log, monkeypatch, fake, EDITOR="vim -u NONE")
 
     async def body(app, pilot):
-        await pilot.press("down", "down", "down", "down")
+        await pilot.press("0", "down", "down", "down")
         await pilot.pause()
-        assert app.selected.name == "lower"
+        assert app.selected_session().name == "lower"
         await pilot.press("e")
         await pilot.pause()
         include = str((tui_log.parent / "more.ox").resolve())
@@ -481,12 +395,13 @@ def test_e_opens_the_included_session(tui_log, monkeypatch):
     run_app(app, body)
 
 
-def test_visual_wins_and_home_opens_the_log(tui_log, monkeypatch):
+# panels AC 14
+def test_visual_wins_and_a_panel_opens_the_log(tui_log, monkeypatch):
     fake = FakeEditor()
     app = editor_app(tui_log, monkeypatch, fake, EDITOR="vi", VISUAL="nano")
 
     async def body(app, pilot):
-        await pilot.press("e")
+        await pilot.press("0", "1", "e")
         await pilot.pause()
         assert fake.calls == [["nano", "+1", str(tui_log.resolve())]]
 
@@ -555,6 +470,335 @@ def test_reload_after_edit(tui_log, monkeypatch):
 def test_footer_lists_the_keys(tui_log):
     async def body(app, pilot):
         keys = [(k.key_display, k.description) for k in app.query("FooterKey")]
-        assert keys == [("e", "edit"), ("esc", "home"), ("q", "quit")]
+        assert keys == [
+            ("0", "sessions"),
+            ("J/K", "scroll"),
+            ("e", "edit"),
+            ("q", "quit"),
+        ]
 
     run_app(make_app(tui_log), body)
+
+
+# --- The left column and the selection (docs/work/tui-panels.md) ---
+
+FULL = """\
+@plugin "mix" "{'categories': {'legs': ['squat'], 'cardio': ['run']}}"
+
+2026-10-10 W 184.8lb
+2026-10-24 W 185.2lb
+
+@session
+date: 2026-10-08
+name: a
+srpe: 5 PT60M
+squat: 100kg 5x5
+run: 5km
+@end
+
+@session
+date: 2026-10-14
+name: a
+srpe: 5 PT60M
+squat: 100kg 5x5
+@end
+
+@session
+date: 2026-10-30
+name: b [x]
+srpe: 5 PT40M
+run: 5km
+@end
+"""
+# Load: 5 × 40 on 10-30; the full weeks from Sunday 10-11 are 300 and 0 (the week of
+# 10-25 is still running), so 150 on average.
+# Movements: squat's days are in two weeks in a row, the last 17 days ago.
+# Mix: legs 150 + 300 and cardio 150 + 200 of 800 AU, 56.25 and 43.75%.
+# Weight: 0.4 lb in 14 days.
+FULL_BOXES = [
+    ("1 Load", "200 last 7 days\n150 8-week average"),
+    ("2 Movements", "squat 17 days"),
+    ("3 Mix", "legs 56%, cardio 44%"),
+    ("4 Weight", "185.2 lb latest\n+0.2 lb per week"),
+]
+
+
+@pytest.fixture
+def full_log(tmp_path) -> Path:
+    path = tmp_path / "full.ox"
+    path.write_text(FULL)
+    return path
+
+
+def with_panels(path: Path, panels: str) -> Path:
+    """Add a `summary` config with these panels to the log."""
+    text = path.read_text()
+    path.write_text(f'@plugin "summary" "{{\'panels\': {panels}}}"\n{text}')
+    return path
+
+
+def test_column_width():
+    assert [column_width(w) for w in (80, 99, 100, 200)] == [28, 28, 36, 36]
+
+
+@pytest.mark.parametrize(
+    "height, count, expected",
+    [(22, 4, False), (21, 4, True), (22, 5, True), (38, 8, False), (10, 0, False)],
+)
+def test_collapsed(height, count, expected):
+    """Four rows for each panel and six for the sessions list have to fit."""
+    assert collapsed(height, count) is expected
+
+
+# panels AC 10
+def test_start_shows_the_default_panels(full_log):
+    async def body(app, pilot):
+        assert boxes(app) == FULL_BOXES
+        assert selected_boxes(app) == ["1 Load"]
+        assert pane_title(app) == "Load"
+        text = pane_text(app)
+        assert ["last 7 days", "200", "from 2026-10-25"] in cells(text)
+        assert "row(s)" not in text
+        assert len(list_items(app)) == 3
+
+    run_app(make_app(full_log), body)
+
+
+# panels AC 11
+def test_configured_panels(tui_log):
+    async def body(app, pilot):
+        assert [title for title, _ in boxes(app)] == ["1 progress -n 3", "2 nosuch -x"]
+        assert boxes(app)[1][1] == "unknown plugin: nosuch"
+        await pilot.press("2")
+        await pilot.pause()
+        assert pane_title(app) == "nosuch -x"
+        assert pane_text(app) == "unknown plugin: nosuch\n"
+        assert app.is_running
+
+    run_app(make_app(tui_log), body)
+
+
+USER_PLUGIN = """\
+from ox.plugins import TextResult
+
+
+def register():
+    return {
+        "name": "mine",
+        "fn": lambda ctx: TextResult("first\\n\\nsecond\\nthird"),
+        "description": "",
+        "params": [],
+    }
+"""
+
+
+def test_a_user_plugin_without_a_brief(full_log):
+    (full_log.parent / "mine.py").write_text(USER_PLUGIN)
+    full_log.write_text('@plugin "mine.py"\n' + full_log.read_text())
+
+    async def body(app, pilot):
+        assert boxes(app) == [
+            ("1 movements -m '[rs]*'", "squat 17 days"),
+            ("2 mine", "first\nsecond"),
+        ]
+        await pilot.press("2")
+        await pilot.pause()
+        assert pane_text(app).split() == ["first", "second", "third"]
+
+    panels = "['movements -m \\'[rs]*\\'', 'mine']"
+    run_app(make_app(with_panels(full_log, panels)), body)
+
+
+def test_no_panels_opens_on_the_newest_session(full_log):
+    async def body(app, pilot):
+        assert boxes(app) == []
+        assert selected_boxes(app) == ["0 Sessions"]
+        assert pane_title(app) == "2026-10-30 b [x]"
+        await pilot.press("j", "escape")
+        await pilot.pause()
+        assert selected_boxes(app) == ["0 Sessions"]
+        assert pane_title(app) == "2026-10-14 a"
+
+    run_app(make_app(with_panels(full_log, "[]")), body)
+
+
+def test_empty_log_opens_on_the_sessions_list(tmp_path):
+    path = tmp_path / "empty.ox"
+    path.write_text("")
+
+    async def body(app, pilot):
+        await pilot.press("0", "j", "end", "pagedown", "J", "1", "escape")
+        await pilot.pause()
+        assert selected_boxes(app) == ["0 Sessions"]
+        assert pane_text(app) == "No sessions.\n"
+
+    run_app(make_app(path), body)
+
+
+# panels AC 12
+def test_selection_keys(full_log):
+    async def after(app, pilot, *keys) -> tuple[list[str], str]:
+        await pilot.press(*keys)
+        await pilot.pause()
+        return selected_boxes(app), pane_title(app)
+
+    async def body(app, pilot):
+        for n, name in enumerate(["Load", "Movements", "Mix", "Weight"], start=1):
+            assert await after(app, pilot, str(n)) == ([f"{n} {name}"], name)
+        assert await after(app, pilot, "9") == (["4 Weight"], "Weight")
+        # The list's keys do nothing while a panel is selected
+        assert (await after(app, pilot, "j", "down", "end"))[1] == "Weight"
+
+        sessions = ["0 Sessions"]
+        assert await after(app, pilot, "tab") == (sessions, "2026-10-30 b [x]")
+        assert await after(app, pilot, "tab") == (["1 Load"], "Load")
+        assert await after(app, pilot, "shift+tab") == (sessions, "2026-10-30 b [x]")
+        assert await after(app, pilot, "shift+tab") == (["4 Weight"], "Weight")
+
+        assert await after(app, pilot, "0", "j") == (sessions, "2026-10-14 a")
+        assert await after(app, pilot, "down") == (sessions, "2026-10-08 a")
+        assert await after(app, pilot, "k") == (sessions, "2026-10-14 a")
+        assert await after(app, pilot, "up") == (sessions, "2026-10-30 b [x]")
+        assert await after(app, pilot, "end") == (sessions, "2026-10-08 a")
+        assert await after(app, pilot, "home", "j") == (sessions, "2026-10-14 a")
+        assert await after(app, pilot, "escape") == (["1 Load"], "Load")
+        assert await after(app, pilot, "0") == (sessions, "2026-10-14 a")
+
+    run_app(make_app(full_log), body)
+
+
+def test_clicks_select(full_log):
+    async def body(app, pilot):
+        await pilot.click(app.query(PanelBox)[2])
+        await pilot.pause()
+        assert (selected_boxes(app), pane_title(app)) == (["3 Mix"], "Mix")
+        await pilot.click(list_items(app)[1])
+        await pilot.pause()
+        assert selected_boxes(app) == ["0 Sessions"]
+        assert pane_title(app) == "2026-10-14 a"
+
+    run_app(make_app(full_log), body)
+
+
+def test_selection_survives_the_terminal_losing_focus(full_log):
+    async def body(app, pilot):
+        await pilot.press("0", "j")
+        app.post_message(events.AppBlur())
+        await pilot.pause()
+        assert selected_boxes(app) == ["0 Sessions"]
+        app.post_message(events.AppFocus())
+        await pilot.press("j")
+        await pilot.pause()
+        assert pane_title(app) == "2026-10-08 a"
+
+    run_app(make_app(full_log), body)
+
+
+# panels AC 17
+def test_80_by_24(full_log):
+    async def body(app, pilot):
+        assert app.query_one("#column").size.width == 28
+        assert [b.outer_size.height for b in app.query(PanelBox)] == [4] * 4
+        assert app.query_one("#sessions-box").outer_size.height == 6
+        assert boxes(app) == FULL_BOXES
+
+    run_app(make_app(full_log), body, size=(80, 24))
+
+
+SIX = "['movements', 'mix', 'progress', 'weighin', 'srpe', 'srpe -o load']"
+
+
+def test_80_by_24_with_six_panels(full_log):
+    async def body(app, pilot):
+        def heights():
+            return [b.outer_size.height for b in app.query(PanelBox)]
+
+        assert heights() == [4, 1, 1, 1, 1, 1]
+        assert app.query_one("#sessions-box").outer_size.height == 13
+        await pilot.press("6")
+        await pilot.pause()
+        assert heights() == [1, 1, 1, 1, 1, 4]
+        await pilot.press("0")
+        await pilot.pause()
+        assert heights() == [1] * 6
+
+    run_app(make_app(with_panels(full_log, SIX)), body, size=(80, 24))
+
+
+def test_more_panels_than_rows(full_log):
+    """The column scrolls to the selected panel; one past the ninth has no number."""
+
+    async def body(app, pilot):
+        assert boxes(app)[8][0] == "9 movements -n 9"
+        assert boxes(app)[9][0] == "movements -n 10"
+        await pilot.press("shift+tab", "shift+tab")
+        await pilot.pause()
+        assert pane_title(app) == "movements -n 30"
+        assert app.query_one("#sessions-box").outer_size.height == 6
+        container, last = app.query_one("#panels"), app.query(PanelBox)[29]
+        assert container.region.contains_region(last.region)
+
+    panels = str([f"movements -n {i}" for i in range(1, 31)])
+    run_app(make_app(with_panels(full_log, panels)), body, size=(80, 24))
+
+
+# panels AC 19
+def test_reload_keeps_the_selected_panel_by_its_command(full_log):
+    async def reload_with(app, pilot, text):
+        full_log.write_text(text)
+        await app.reload()
+        await pilot.pause()
+        return selected_boxes(app), pane_title(app)
+
+    original = full_log.read_text()
+
+    async def body(app, pilot):
+        await pilot.press("4")
+        no_mix = original[original.index("\n") :]  # without mix's config
+        assert await reload_with(app, pilot, no_mix) == (["3 Weight"], "Weight")
+        no_weight = "\n".join(
+            line for line in original.splitlines() if " W " not in line
+        )
+        assert await reload_with(app, pilot, no_weight) == (["1 Load"], "Load")
+        empty = await reload_with(app, pilot, "")
+        assert empty == (["0 Sessions"], "Sessions")
+        assert boxes(app) == []
+
+    run_app(make_app(full_log), body)
+
+
+def test_reload_with_a_command_there_twice_keeps_the_position(full_log):
+    async def body(app, pilot):
+        await pilot.press("3")
+        await app.reload()
+        await pilot.pause()
+        assert selected_boxes(app) == ["3 mix"]
+
+    run_app(make_app(with_panels(full_log, "['mix', 'srpe', 'mix']")), body)
+
+
+def test_reload_updates_the_briefs(full_log):
+    async def body(app, pilot):
+        append(full_log, "\n2026-10-30 T squat: 100kg 5x5\n")
+        await app.check_for_changes()
+        await pilot.pause()
+        assert boxes(app)[1] == ("2 Movements", "nothing overdue")
+
+    run_app(make_app(full_log), body)
+
+
+def test_failed_reload_keeps_every_panel(full_log, monkeypatch):
+    import ox.tui
+
+    async def body(app, pilot):
+        def boom(file):
+            raise OSError("disk on fire")
+
+        monkeypatch.setattr(ox.tui, "load_log", boom)
+        await app.reload()
+        await pilot.press("4")
+        await pilot.pause()
+        assert boxes(app) == FULL_BOXES
+        assert "185.2" in pane_text(app)
+
+    run_app(make_app(full_log), body)

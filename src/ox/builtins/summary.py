@@ -14,6 +14,7 @@ first, and `summary` only the first. `'enabled': False` keeps the summary
 off at startup; the `summary` command still prints it.
 """
 
+from dataclasses import dataclass
 from datetime import date
 
 from ox.data import TrainingLog
@@ -25,6 +26,15 @@ DEFAULT_PANELS = (
     "movements -n 8",
     "mix",
     "weighin -o stats",
+)
+
+# The TUI's own defaults: title, command, and the one shown below it. `progress`
+# isn't among them, because the TUI's session view shows the same thing.
+TUI_PANELS = (
+    ("Load", "srpe -o load", "srpe -o plot --latest 6m"),
+    ("Movements", "movements -o overdue", None),
+    ("Mix", "mix --latest 8w", "mix -o waffle --latest 8w"),
+    ("Weight", "weighin -o stats --latest 3m", "weighin -o plot --latest 6m"),
 )
 
 _KEYS = ("enabled", "panels")
@@ -128,6 +138,49 @@ def summary_report(ctx: PluginContext, today: date | None = None) -> PanelsResul
     if is_default:
         panels = [p for p in panels if p.error is not None or has_data(p.result)]
     return PanelsResult(tuple(panels), warnings=tuple(warnings))
+
+
+@dataclass(frozen=True, slots=True)
+class PanelPair:
+    """One panel of the TUI: what its command gave, and the lower pane's if any."""
+
+    title: str
+    first: Panel
+    second: Panel | None = None
+
+    @property
+    def command(self) -> str:
+        """The panel's (first) command, which `Panel` keeps as its title."""
+        return self.first.title
+
+
+def tui_panels(
+    ctx: PluginContext, today: date | None = None
+) -> tuple[list[PanelPair], list[str]]:
+    """Run the TUI's panels: the config's, or the TUI's own defaults.
+
+    A default whose first command has no data is left out. The defaults have
+    names; a configured panel is titled with its first command.
+
+    Args:
+        ctx: Plugin context
+        today: Passed to each command's plugin that takes `today` (for tests)
+
+    Returns:
+        The panels in order, and the config's warnings
+    """
+    _enabled, configured, is_default, warnings = _read_config(
+        ctx.log.plugin_config("summary")
+    )
+    items = TUI_PANELS if is_default else [(a, a, b) for a, b in configured]
+    panels = []
+    for title, command, below in items:
+        first = _run_panel(ctx, command, today)
+        if is_default and first.error is None and not has_data(first.result):
+            continue
+        second = _run_panel(ctx, below, today) if below is not None else None
+        panels.append(PanelPair(title, first, second))
+    return panels, warnings
 
 
 def startup_enabled(log: TrainingLog) -> bool:
