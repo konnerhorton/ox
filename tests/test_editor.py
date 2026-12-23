@@ -26,7 +26,7 @@ def test_editor_command():
 
 
 # default-log AC 19
-@pytest.mark.parametrize("module", ["ox.editor"])
+@pytest.mark.parametrize("module", ["ox.config", "ox.editor"])
 def test_does_not_import_textual(module):
     code = f"import sys, {module}; sys.exit('textual' in sys.modules)"
     assert subprocess.run([sys.executable, "-c", code]).returncode == 0
