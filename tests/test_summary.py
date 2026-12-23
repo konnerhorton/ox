@@ -189,6 +189,11 @@ def test_missing_required_arg_is_a_usage_error(tmp_path):
     assert result.panels[0].error.startswith("Usage: e1rm")
 
 
+def test_help_panel_shows_its_usage(tmp_path):
+    result = _summary(tmp_path, "{'panels': ['volume --help']}")
+    assert result.panels[0].error.startswith("Usage: volume -m/--movement <movement>")
+
+
 def test_plugin_returning_panels_cant_be_a_panel(tmp_path):
     (tmp_path / "nest.py").write_text(
         "from ox.plugins import PanelsResult\n\n"

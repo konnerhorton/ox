@@ -12,12 +12,10 @@ defaults show, less any that has no data. `'enabled': False` keeps the summary
 off at startup; the `summary` command still prints it.
 """
 
-import inspect
 from datetime import date
 
 from ox.data import TrainingLog
-from ox.plugins import PLUGINS, Panel, PanelsResult, PluginContext, has_data
-from ox.sql_utils import parse_plugin_args, plugin_usage
+from ox.plugins import Panel, PanelsResult, PluginContext, has_data, run_command
 
 DEFAULT_PANELS = (
     "srpe -o load",
@@ -82,41 +80,15 @@ def _read_config(config: object) -> tuple[bool, list[str], bool, list[str]]:
 
 def _run_panel(ctx: PluginContext, command: str, today: date | None) -> Panel:
     """Run one panel's command; any failure becomes the panel's one-line error."""
-    parts = command.split(maxsplit=1)
-    name = parts[0].lower()
-    args = parts[1] if len(parts) > 1 else ""
+    name = command.split(maxsplit=1)[0].lower()
     if name == "summary":
         return Panel(command, error="summary can't be a panel")
-    if name not in PLUGINS:
-        return Panel(command, error=f"unknown plugin: {name}")
-
-    entry = PLUGINS[name]
-    if not args.strip() and any(p.get("required") for p in entry["params"]):
-        return Panel(command, error=f"Usage: {plugin_usage(name, entry)}")
-    try:
-        kwargs = parse_plugin_args(entry["params"], args)
-    except ValueError as e:
-        return Panel(command, error=str(e))
-
-    fn = entry["fn"]
-    if today is not None and _takes_today(fn):
-        kwargs["today"] = today
-    try:
-        result = fn(ctx, **kwargs)
-    except ValueError as e:
-        return Panel(command, error=str(e))
-    except Exception as e:
-        return Panel(command, error=f"error: {type(e).__name__}: {e}")
-    if isinstance(result, PanelsResult):
+    outcome = run_command(ctx, command, today)
+    if outcome.stopped is not None:
+        return Panel(command, error=outcome.message or f"Usage: {outcome.usage}")
+    if isinstance(outcome.result, PanelsResult):
         return Panel(command, error=f"{name} returns panels; it can't be a panel")
-    return Panel(command, result=result)
-
-
-def _takes_today(fn) -> bool:
-    try:
-        return "today" in inspect.signature(fn).parameters
-    except (TypeError, ValueError):
-        return False
+    return Panel(command, result=outcome.result)
 
 
 def summary_report(ctx: PluginContext, today: date | None = None) -> PanelsResult:

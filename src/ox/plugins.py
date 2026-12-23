@@ -19,13 +19,18 @@ literal; load_plugins parses it and the plugin reads it with
 
 import ast
 import importlib.util
+import inspect
 import logging
+import shlex
 import sqlite3
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from types import ModuleType
+from typing import Literal
 
 from ox.data import PluginDirective, TrainingLog
+from ox.sql_utils import parse_plugin_args, plugin_usage
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +94,86 @@ def has_data(result: TableResult | TextResult | PlotResult | None) -> bool:
     if isinstance(result, PlotResult):
         return bool(result.lines)
     return False
+
+
+@dataclass(frozen=True, slots=True)
+class CommandOutcome:
+    """What running a plugin command gave: a result, or what stopped it.
+
+    Attributes:
+        result: What the plugin returned, or None if something stopped it
+        stopped: None when the plugin ran; `"help"` when `--help` was asked
+            for; `"usage"` when the command line was wrong; `"failed"` when the
+            plugin raised
+        message: One line saying what was wrong, or None when the usage line
+            says it all
+        usage: The plugin's usage, without a `Usage: ` prefix; None for an
+            unknown plugin
+    """
+
+    result: TableResult | TextResult | PlotResult | PanelsResult | None = None
+    stopped: Literal["help", "usage", "failed"] | None = None
+    message: str | None = None
+    usage: str | None = None
+
+
+def _takes_today(fn) -> bool:
+    try:
+        return "today" in inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+
+
+def _asks_for_help(args: str) -> bool:
+    try:
+        return "--help" in shlex.split(args)
+    except ValueError:
+        return False  # parse_plugin_args reports the bad quoting
+
+
+def run_command(
+    ctx: PluginContext, command: str, today: date | None = None
+) -> CommandOutcome:
+    """Run a plugin command as typed at the prompt, e.g. `volume -m squat`.
+
+    Never raises for a bad command or a failing plugin: the outcome says what
+    stopped it, and the caller decides how to show that.
+
+    Args:
+        ctx: Passed to the plugin
+        command: The plugin's name, then its arguments
+        today: Passed to a plugin that takes `today`, when given (for tests)
+    """
+    words = command.split(maxsplit=1)
+    name = words[0].lower() if words else ""
+    args = words[1] if len(words) > 1 else ""
+    if name not in PLUGINS:
+        return CommandOutcome(stopped="usage", message=f"unknown plugin: {name}")
+    entry = {"params": [], **PLUGINS[name]}
+    usage = plugin_usage(name, entry)
+
+    if _asks_for_help(args):
+        return CommandOutcome(stopped="help", usage=usage)
+    if not args.strip() and any(p.get("required") for p in entry["params"]):
+        return CommandOutcome(stopped="usage", usage=usage)
+    try:
+        kwargs = parse_plugin_args(entry["params"], args)
+    except ValueError as e:
+        return CommandOutcome(stopped="usage", message=str(e), usage=usage)
+    except Exception as e:
+        message = f"error: {type(e).__name__}: {e}"
+        return CommandOutcome(stopped="usage", message=message, usage=usage)
+
+    if today is not None and _takes_today(entry["fn"]):
+        kwargs["today"] = today
+    try:
+        result = entry["fn"](ctx, **kwargs)
+    except ValueError as e:
+        return CommandOutcome(stopped="failed", message=str(e), usage=usage)
+    except Exception as e:
+        message = f"error: {type(e).__name__}: {e}"
+        return CommandOutcome(stopped="failed", message=message, usage=usage)
+    return CommandOutcome(result=result, usage=usage)
 
 
 def _load_module_from_path(path: Path) -> ModuleType | None:

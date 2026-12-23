@@ -47,13 +47,14 @@ from ox.plugins import (
     TableResult,
     TextResult,
     load_plugins,
+    run_command,
 )
 from ox.render import (
     DEFAULT_TABLE_BOX,
     panels_renderable,
     result_renderable,
 )
-from ox.sql_utils import parse_plugin_args, plugin_usage
+from ox.sql_utils import plugin_usage
 
 console = Console()
 err_console = Console(stderr=True)
@@ -406,38 +407,20 @@ def run_plugin(ctx: PluginContext, plugin_name: str, arg_string: str) -> int:
     Bad arguments are a usage error. A `ValueError` from the plugin itself (a
     value it rejected after parsing) or any other exception fails the command.
     """
-    entry = PLUGINS[plugin_name]
-    usage = plugin_usage(plugin_name, entry)
-
-    try:
-        tokens = shlex.split(arg_string)
-    except ValueError:
-        tokens = []  # parse_plugin_args reports the bad quoting
-    if "--help" in tokens:
-        console.print(f"Usage: {usage}", markup=False, highlight=False)
+    outcome = run_command(ctx, f"{plugin_name} {arg_string}")
+    usage = f"Usage: {outcome.usage}"
+    if outcome.stopped == "help":
+        console.print(usage, markup=False, highlight=False)
         return OK
-
-    if not arg_string.strip() and any(p.get("required") for p in entry["params"]):
-        err_console.print(f"Usage: {usage}\n", style="yellow", markup=False)
+    if outcome.stopped == "usage":
+        if outcome.message is not None:
+            err_console.print(outcome.message, style="red", markup=False)
+        err_console.print(f"{usage}\n", style="yellow", markup=False)
         return USAGE
-    try:
-        kwargs = parse_plugin_args(entry["params"], arg_string)
-    except ValueError as e:
-        err_console.print(str(e), style="red", markup=False)
-        err_console.print(f"Usage: {usage}\n", style="yellow", markup=False)
-        return USAGE
-
-    try:
-        result = entry["fn"](ctx, **kwargs)
-    except ValueError as e:
-        err_console.print(f"{e}\n", style="red", markup=False)
+    if outcome.stopped == "failed":
+        err_console.print(f"{outcome.message}\n", style="red", markup=False)
         return FAILED
-    except Exception as e:
-        err_console.print(
-            f"error: {type(e).__name__}: {e}\n", style="red", markup=False
-        )
-        return FAILED
-    render_result(result)
+    render_result(outcome.result)
     return OK
 
 
@@ -554,7 +537,7 @@ def run_add_command(state: Session, args: str) -> int:
     return OK
 
 
-def run_command(state: Session, command: str, args: str) -> int:
+def dispatch(state: Session, command: str, args: str) -> int:
     """Run one command line against the loaded log; return its exit code.
 
     The REPL and the one-shot form both run commands through here, except the
@@ -611,7 +594,7 @@ def print_startup_summary(state: Session) -> None:
     if entry is None or not startup_enabled(state.log):
         return
     if entry["fn"] is not summary_report:
-        run_command(state, "summary", "")
+        dispatch(state, "summary", "")
         return
     result = summary_report(state.ctx)
     if result.panels or result.warnings:
@@ -642,7 +625,7 @@ def run_once(file: Path, command: str, args: tuple[str, ...]) -> int:
     arg_string = " ".join(args) if command == "query" else shlex.join(args)
     state = Session(file=file, log=log, db=db, ctx=ctx)
     try:
-        return run_command(state, command, arg_string)
+        return dispatch(state, command, arg_string)
     finally:
         state.db.close()
 
@@ -829,7 +812,7 @@ def cli(ctx, words):
                 if reload_session(state):
                     session.completer = build_completer(state.log)
             else:
-                code = run_command(state, command, args)
+                code = dispatch(state, command, args)
                 if command == "add" and code == OK and reload_session(state):
                     session.completer = build_completer(state.log)
                 elif not known_command(command):

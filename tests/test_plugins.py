@@ -1,6 +1,7 @@
 """Tests for the plugin system."""
 
 import textwrap
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -10,9 +11,12 @@ from ox.plugins import (
     LOAD_WARNINGS,
     PLUGINS,
     USER_PLUGINS,
+    CommandOutcome,
+    TextResult,
     _register_descriptors,
     load_plugins,
     read_plugin_config,
+    run_command,
 )
 from ox.sql_utils import plugin_usage
 
@@ -363,3 +367,64 @@ class TestPluginUsageCommand:
         usage = plugin_usage("test", entry)
         assert usage.startswith("test ")
         assert "run " not in usage
+
+
+class TestRunCommand:
+    """docs/work/tui-panels.md AC 1: an outcome for every command, never a raise."""
+
+    USAGE = "echo -t/--text <text> [--count <count>]"
+
+    @pytest.fixture(autouse=True)
+    def plugins(self, monkeypatch):
+        def echo(ctx, text, count=1, today=None):
+            if text == "value":
+                raise ValueError("bad value")
+            if text == "runtime":
+                raise RuntimeError("boom")
+            return TextResult(f"{text} {count} {today}")
+
+        entry = {
+            "name": "echo",
+            "fn": echo,
+            "description": "",
+            "params": [
+                {"name": "text", "type": str, "required": True, "short": "t"},
+                {"name": "count", "type": int, "required": False, "default": 1},
+            ],
+        }
+        plain = {"name": "plain", "fn": lambda ctx: TextResult("hi")}
+        monkeypatch.setitem(PLUGINS, "echo", entry)
+        monkeypatch.setitem(PLUGINS, "plain", plain)
+
+    def test_result(self):
+        outcome = run_command(None, "Echo  -t 'a b' --count 2")
+        assert outcome == CommandOutcome(TextResult("a b 2 None"), usage=self.USAGE)
+
+    def test_today_reaches_only_plugins_that_take_it(self):
+        today = date(2026, 10, 31)
+        assert run_command(None, "echo -t a", today).result.text == "a 1 2026-10-31"
+        assert run_command(None, "plain", today).result == TextResult("hi")
+
+    @pytest.mark.parametrize(
+        "command, stopped, message",
+        [
+            ("echo --help", "help", None),
+            ("echo", "usage", None),
+            ("echo --count 2", "usage", "Missing required flag(s): --text"),
+            ("echo --nope 1", "usage", "Unknown flag: --nope"),
+            ("echo -t 'a", "usage", "No closing quotation"),
+            ("echo -t value", "failed", "bad value"),
+            ("echo -t runtime", "failed", "error: RuntimeError: boom"),
+        ],
+    )
+    def test_stopped(self, command, stopped, message):
+        assert run_command(None, command) == CommandOutcome(
+            stopped=stopped, message=message, usage=self.USAGE
+        )
+
+    @pytest.mark.parametrize("command", ["nope -m x", ""])
+    def test_unknown_plugin(self, command):
+        outcome = run_command(None, command)
+        assert outcome.stopped == "usage"
+        assert outcome.message.startswith("unknown plugin: ")
+        assert outcome.usage is None

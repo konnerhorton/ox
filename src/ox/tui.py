@@ -24,9 +24,14 @@ from ox.cli import err_console, load_log
 from ox.config import log_argument
 from ox.data import TrainingLog, TrainingSession
 from ox.editor import editor_command
-from ox.plugins import PLUGINS, PanelsResult, PluginContext, TableResult
+from ox.plugins import (
+    PLUGINS,
+    PanelsResult,
+    PluginContext,
+    TableResult,
+    run_command,
+)
 from ox.render import panels_renderable, result_renderable
-from ox.sql_utils import parse_plugin_args
 
 LIST_WIDTH = 36
 
@@ -123,16 +128,12 @@ def home_renderable(ctx: PluginContext) -> RenderableType:
     A user plugin named `summary` replaces the builtin, as at the REPL. Any
     failure shows on one red line.
     """
-    entry = PLUGINS.get("summary")
-    if entry is None:
+    if "summary" not in PLUGINS:
         return Text("No summary plugin.", style="dim")
-    try:
-        kwargs = parse_plugin_args(entry["params"], "")
-        result = entry["fn"](ctx, **kwargs)
-    except ValueError as e:
-        return Text(str(e), style="red")
-    except Exception as e:
-        return Text(f"error: {type(e).__name__}: {e}", style="red")
+    outcome = run_command(ctx, "summary")
+    if outcome.stopped is not None:
+        return Text(outcome.message or f"Usage: {outcome.usage}", style="red")
+    result = outcome.result
 
     warnings = [Text(w, style="yellow") for w in getattr(result, "warnings", ())]
     if isinstance(result, PanelsResult):
