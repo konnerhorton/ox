@@ -255,9 +255,18 @@ class OxApp(App):
     #status {{
         height: 1;
         padding: 0 1;
+        text-wrap: nowrap;
+        text-overflow: ellipsis;
     }}
     """
     BINDINGS = [
+        # One for each range the footer can show; check_action picks the real one
+        *(
+            Binding("1", f"select_1_of({n})", "panel", key_display=f"1-{n}")
+            for n in range(2, 10)
+        ),
+        Binding("1", "select_1_of(1)", "panel"),
+        *(Binding(str(n), f"select_panel({n})", show=False) for n in range(2, 10)),
         Binding("0", "select_sessions", "sessions"),
         Binding("J", "scroll_main(1)", "scroll", key_display="J/K"),
         Binding("K", "scroll_main(-1)", show=False),
@@ -267,7 +276,6 @@ class OxApp(App):
         # Priority, or Textual would move its own focus
         Binding("tab", "cycle(1)", show=False, priority=True),
         Binding("shift+tab", "cycle(-1)", show=False, priority=True),
-        *(Binding(str(n), f"select_panel({n})", show=False) for n in range(1, 10)),
     ]
 
     poll_interval = 1.0
@@ -290,6 +298,8 @@ class OxApp(App):
         self.today = today
         self.root = file.resolve().parent
         self.panels: list[PanelPair] = []
+        self.load_warnings = list(LOAD_WARNINGS)
+        self.config_warnings: list[str] = []
         self.plot_width = plot_width(80)
         self.selection: int | None = None
         self.shown: PanelPair | TrainingSession | None = None
@@ -348,7 +358,7 @@ class OxApp(App):
         """
         self.plot_width = plot_width(self.size.width)
         with plot.default_width(self.plot_width):
-            self.panels, _warnings = tui_panels(self.ctx, self.today)
+            self.panels, self.config_warnings = tui_panels(self.ctx, self.today)
 
     async def rerun_panels(self) -> None:
         """Run the panels again, keeping the selected one if it's still there."""
@@ -379,6 +389,7 @@ class OxApp(App):
             await container.mount_all(new)
         for box, panel in zip(container.query(PanelBox), self.panels):
             box.show(panel, width - PANEL_FRAME)
+        self.refresh_bindings()
         self.mark_selection()
 
     def mark_selection(self) -> None:
@@ -470,6 +481,15 @@ class OxApp(App):
         if self.selection is None:
             self.show_selection()
 
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool:
+        """Enable only the `1` binding whose range is the panels there are."""
+        if action == "select_1_of":
+            return parameters == (min(len(self.panels), 9),)
+        return True
+
+    def action_select_1_of(self, _count: int) -> None:
+        self.action_select_panel(1)
+
     def action_select_panel(self, number: int) -> None:
         if number <= len(self.panels):
             self.select(number - 1)
@@ -521,6 +541,7 @@ class OxApp(App):
             return
         self.db.close()
         self.ox_log, self.db, self.ctx = log, db, ctx
+        self.load_warnings = list(LOAD_WARNINGS)
         self.mtimes = file_times(log.files)
         self.reload_error = None
         self.loaded_at = datetime.now()
@@ -609,7 +630,11 @@ class OxApp(App):
             return subprocess.run(argv).returncode
 
     def status_text(self) -> Text:
-        """The most urgent message for the status line, or an empty line."""
+        """The most urgent message for the status line, or an empty line.
+
+        A failed reload, then a message from `e`, hide the rest: the parse
+        errors, and the first warning about the plugins and `summary`'s config.
+        """
         if self.reload_error is not None:
             at = self.loaded_at.strftime("%H:%M:%S")
             return Text(
@@ -618,12 +643,13 @@ class OxApp(App):
             )
         if self.message is not None:
             return Text(self.message)
+        parts = []
         if n := len(self.ox_log.diagnostics):
-            return Text(
-                f"{n} parse error(s): run 'ox {log_argument(self.file)} lint'",
-                style="yellow",
-            )
-        return Text("")
+            parts.append(f"{n} parse error(s): run 'ox {log_argument(self.file)} lint'")
+        if warnings := self.load_warnings + self.config_warnings:
+            more = f" (+{len(warnings) - 1} more)" if len(warnings) > 1 else ""
+            parts.append(warnings[0] + more)
+        return Text(" · ".join(parts), style="yellow")
 
     def update_status(self) -> None:
         self.query_one("#status", Static).update(self.status_text())

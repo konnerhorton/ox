@@ -379,7 +379,7 @@ def _colors(result) -> list[str]:
 def test_waffle(tmp_path):
     ctx = _loads(tmp_path, ("b", 506), ("a", 187), ("c", 307))
     result = run(ctx, "-o waffle")
-    assert _colors(result) == ["yellow"] * 50 + ["green"] * 31 + ["blue"] * 19
+    assert _colors(result) == ["blue"] * 50 + ["yellow"] * 31 + ["green"] * 19
     text = [line.plain for line in result.lines]
     assert len(text) == 10
     full = " ".join("■" * 10)
@@ -412,7 +412,10 @@ def test_waffle_legend_longer_than_the_squares(tmp_path):
     config = "{" + ", ".join(f"'{n}': ['{n}']" for n in names) + "}"
     ctx = _loads(tmp_path, *((n, 10) for n in names), config=config)
     result = run(ctx, "-o waffle")
-    assert len(_colors(result)) == 100
+    colors = _colors(result)
+    assert len(colors) == 100
+    # Twelve categories make twelve blocks, so no two neighbours look alike
+    assert 1 + sum(a != b for a, b in zip(colors, colors[1:])) == 12
     assert [line.plain for line in result.lines[10:]] == [
         " " * 22 + "■ m10 8%",
         " " * 22 + "■ m11 8%",

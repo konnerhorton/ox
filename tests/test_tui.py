@@ -19,7 +19,7 @@ from rich.text import Text
 from textual import events
 
 from ox.cli import load_log
-from ox.plugins import load_plugins
+from ox.plugins import LOAD_WARNINGS, load_plugins
 from ox.tui import (
     OxApp,
     PanelBox,
@@ -367,7 +367,7 @@ def test_read_only(tui_log):
     app = make_app(tui_log)
 
     async def body(app, pilot):
-        await pilot.press("0", "j", "end", "escape", "tab", "J", "K")
+        await pilot.press("0", "j", "j", "j", "end", "escape", "2", "J", "tab", "K")
         await app.reload()
         await pilot.pause()
         await pilot.press("q")
@@ -489,17 +489,46 @@ def test_reload_after_edit(tui_log, monkeypatch):
     run_app(app, body)
 
 
-def test_footer_lists_the_keys(tui_log):
-    async def body(app, pilot):
-        keys = [(k.key_display, k.description) for k in app.query("FooterKey")]
-        assert keys == [
-            ("0", "sessions"),
-            ("J/K", "scroll"),
-            ("e", "edit"),
-            ("q", "quit"),
-        ]
+def footer(app: OxApp) -> list[tuple[str, str]]:
+    return [(k.key_display, k.description) for k in app.query("FooterKey")]
 
-    run_app(make_app(tui_log), body)
+
+OTHER_KEYS = [("0", "sessions"), ("J/K", "scroll"), ("e", "edit"), ("q", "quit")]
+
+
+# panels, decision 14
+@pytest.mark.parametrize(
+    "panels, first",
+    [
+        ("[]", []),
+        ("['mix']", [("1", "panel")]),
+        ("['mix', 'srpe']", [("1-2", "panel")]),
+        (str(["mix"] * 10), [("1-9", "panel")]),
+    ],
+)
+def test_footer_shows_the_range_of_panels(full_log, panels, first):
+    async def body(app, pilot):
+        assert footer(app) == first + OTHER_KEYS
+
+    run_app(make_app(with_panels(full_log, panels)), body)
+
+
+def test_footer_follows_a_reload(full_log):
+    async def body(app, pilot):
+        assert footer(app) == [("1-4", "panel")] + OTHER_KEYS
+        with_panels(full_log, "['mix', 'srpe']")
+        await app.reload()
+        expected = [("1-2", "panel")] + OTHER_KEYS
+        for _ in range(40):  # the footer redraws itself some time after
+            if footer(app) == expected:
+                break
+            await pilot.pause(0.05)
+        assert footer(app) == expected
+        await pilot.press("2", "1")
+        await pilot.pause()
+        assert selected_boxes(app) == ["1 mix"]
+
+    run_app(make_app(full_log), body)
 
 
 # --- The left column and the selection (docs/work/tui-panels.md) ---
@@ -1000,11 +1029,56 @@ def test_old_data_says_so(tmp_path):
         assert briefs["4 Weight"] == "185.2 lb on 2026-07-12\nnone in last 3 months"
         assert ["last 7 days", "0", "from 2026-10-25"] in cells(pane_text(app))
         assert "█" in lower_text(app)
-        assert "2026-04-26" in lower_text(app)  # the week of the last session
+        assert "2026-04-" in lower_text(app)  # which weeks have labels varies (#18)
         await pilot.press("4")
         await pilot.pause()
         assert pane_text(app).splitlines()[-1] == (
             "no weigh-ins in the last 3 months; showing the 3 months to 2026-07-12"
         )
+
+    run_app(make_app(path), body)
+
+
+# panels AC 20
+def test_config_warnings_in_the_status_line(tmp_path):
+    path = tmp_path / "log.ox"
+    typo = "@plugin \"summary\" \"{'panel': ['mix']}\"\n"
+    warning = "summary config: unknown key 'panel'; ignored"
+
+    async def body(app, pilot):
+        assert status(app) == warning
+        # A load warning comes first
+        path.write_text(typo + '@plugin "nosuch" "{}"\n')
+        await app.reload()
+        assert status(app) == "log.ox:2: config for unknown plugin 'nosuch' (+1 more)"
+        # After the parse errors
+        path.write_text(typo + "this is not ox\n")
+        await app.reload()
+        assert status(app) == f"1 parse error(s): run 'ox {path} lint' · {warning}"
+        path.write_text("")
+        await app.reload()
+        assert status(app) == ""
+
+    path.write_text(typo)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.chdir(tmp_path)
+        run_app(make_app(path), body)
+
+
+def test_failed_reload_hides_the_warnings(tmp_path, monkeypatch):
+    import ox.tui
+
+    path = tmp_path / "log.ox"
+    path.write_text("@plugin \"summary\" \"{'panel': ['mix']}\"\n")
+
+    async def body(app, pilot):
+        def boom(file):
+            LOAD_WARNINGS.append("from the failed load")
+            raise OSError("disk on fire")
+
+        monkeypatch.setattr(ox.tui, "load_log", boom)
+        await app.reload()
+        assert status(app).startswith("reload failed: disk on fire")
+        assert "from the failed load" not in LOAD_WARNINGS
 
     run_app(make_app(path), body)

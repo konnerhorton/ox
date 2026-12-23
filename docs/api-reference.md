@@ -198,17 +198,24 @@ Plugins receive a `PluginContext` and return one of three result types. All are 
 |---|---|
 | `columns` | `list[str]` |
 | `rows` | `list[tuple]` |
+| `warnings` | `tuple[str, ...]` |
+| `brief` | `tuple[str, ...]` |
 
 ### TextResult
 
 | Attribute | Type |
 |---|---|
 | `text` | `str` |
+| `brief` | `tuple[str, ...]` |
 
 ### PlotResult
 
 | Attribute | Type |
 |---|---|
-| `lines` | `list[str]` |
+| `lines` | `list[str \| rich.text.Text]` |
+| `brief` | `tuple[str, ...]` |
+
+`brief` is optional: at most two plain lines that stand for the result in the TUI's small panels. See
+[Writing a Plugin](plugins.md#writing-a-plugin).
 
 See [Plugins](plugins.md) for a walkthrough of writing a plugin and registering it via `register()`.

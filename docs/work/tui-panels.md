@@ -513,3 +513,20 @@ Facts for the build (checked 2026-12-23 on Textual 8.2.8, rich 14.2.0, plotext 5
 After step 12, run the full suite and Ruff, then go through all 25 acceptance criteria and report each as met or not.
 Open `uv run ox examples/advanced.ox tui` in a real terminal at 120×40 and 80×24: every panel, a session with notes, a
 resize across 100 columns while a plot shows, an edit made in another window, and a typo in the `summary` config.
+
+### Notes from the build
+- **Waffle colours go by rank, not config order,** and leave out magenta. By config order, with seven categories and six
+  colours, the author's two largest shares were both blue. Textual also replaces the terminal's named colours with its
+  own, and draws magenta and red alike on a dark background.
+- **`App.size` is the old size inside `on_resize`,** because Textual's own handler runs after the app's. The app lays
+  itself out in the next callback (`call_next`).
+- **`is_mounted` is already true before `on_mount` has run,** so the app has its own `ready` flag.
+- **The footer's range uses `check_action`,** with one binding for each possible range, and not `App.bind`, which
+  Textual says may go away.
+- **AC 2's `test_mix` changed in one place:** `mix`'s 8 weeks are no longer its `--since` flag's default, which the test
+  asserted. The tests listing the flags of `mix`, `progress`, `movements`, `volume` and `weighin` gained the new ones.
+  No expected output changed.
+- **Seen at 80 columns on the author's log:** the overdue table's names and dates are cut (`deadli…`, `2026-1…`), since
+  it was sized for 80 columns and the pane has 49. `weighin -o stats` is cut the same way.
+- **`test_lint.py` before `test_cli_oneshot.py` fails `test_add_needs_a_terminal`,** before this unit too: the REPL
+  tests leave a prompt_toolkit input behind. Pytest's own order hides it.

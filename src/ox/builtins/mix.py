@@ -47,8 +47,10 @@ TOTAL = "(total)"
 DEFAULT_SINCE = "8w"
 OUTPUTS = ("table", "waffle")
 
-# The terminal's own colours, given to the categories in config order
-COLORS = ("blue", "yellow", "green", "magenta", "cyan", "red")
+# The terminal's own colours, given out largest share first, so that neighbouring
+# shares differ however many there are. No magenta: Textual, which has its own
+# version of each, draws it the same as red on a dark background.
+COLORS = ("blue", "yellow", "green", "red", "cyan", "bright_yellow")
 UNCATEGORIZED_COLOR = "bright_black"
 SQUARE = "■"
 SIDE = 10
@@ -133,8 +135,10 @@ def _ranked_shares(au: dict[str, float]) -> list[tuple[str, int]]:
     return [(k, shares[k]) for k in ranked]
 
 
-def _waffle(shares: list[tuple[str, int]], colors: dict[str, str]) -> list[Text]:
+def _waffle(shares: list[tuple[str, int]]) -> list[Text]:
     """100 squares in rows of 10, filled row by row, with a legend to the right."""
+    colors = {k: COLORS[i % len(COLORS)] for i, (k, _) in enumerate(shares)}
+    colors[UNCATEGORIZED] = UNCATEGORIZED_COLOR
     squares = [colors[k] for k, share in shares for _ in range(share)]
     lines = []
     for i in range(max(SIDE, len(shares))):
@@ -240,9 +244,7 @@ def mix_report(
     if output == "waffle":
         if not total_au:
             return PlotResult(["No sRPE load in this window."])
-        colors = {k: COLORS[i % len(COLORS)] for i, k in enumerate(categories)}
-        colors[UNCATEGORIZED] = UNCATEGORIZED_COLOR
-        return PlotResult(_waffle(shares, colors), brief=brief)
+        return PlotResult(_waffle(shares), brief=brief)
 
     rows = [(k, len(days[k]), len(held[k]), round(au[k]), pct(au[k])) for k in shown]
     n_sessions = len(set().union(*held.values()))

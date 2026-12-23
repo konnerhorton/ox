@@ -7,11 +7,25 @@
   that fails to load.
 - **Changed: a log in the current folder without the `.ox` ending needs `./`,** as in `ox ./training.txt`. The first
   word is a log only if it ends in `.ox` or contains a slash. `ox` says so when it finds such a file.
-- **Browse your log full-screen: `ox <file> tui`.** Your sessions on the left, newest first, and the summary's
-  panels beside them. Move into the list and the main pane shows the highlighted session and what changed since
-  the last one with the same name. `e` opens the session in `$VISUAL` or `$EDITOR` at its line, and the screen
-  reloads when you save, or when the log changes in another window. `Esc` goes back to the summary, `q` quits. The
-  TUI only reads the log. See "tui" in the CLI reference.
+- **Browse your log full-screen: `ox <file> tui`.** Small panels on the left say where your training stands: this
+  week's load, movements you've let lapse, your training mix and your weight. Your sessions are listed below them,
+  newest first. Select a panel (`1`–`9`) and its full result shows on the right with a plot or chart below. Select a
+  session (`0`, then `j`/`k`) and each movement shows beside the last session with the same name, changes highlighted,
+  with the notes below. `e` opens the session in `$VISUAL` or `$EDITOR` at its line, and the screen reloads when you
+  save, or when the log changes in another window. The TUI only reads the log. The panels are the `summary` config's
+  `'panels'`, where an item can now be a pair of commands, `['srpe -o load', 'srpe -o plot']`: the TUI shows both, the
+  `summary` command the first. See "tui" in the CLI reference.
+- **See what you've let lapse: `movements -o overdue`.** What you trained in two weeks in a row within the last 3 months
+  and not in the last 2 weeks, longest since first. A configured group counts as one, so swapping a movement for a
+  variation doesn't make it overdue.
+- **See your training mix as a chart: `mix -o waffle`.** 100 coloured squares, one per 1% of your sRPE load, with a
+  legend.
+- **Look back from your newest session: `--latest`.** `--latest 3m` on `volume`, `e1rm`, `weighin`, `srpe`, `mix` and
+  `progress` is the 3 months up to your newest session (or weigh-in), where `--since 3m` counts from today. After a
+  break it still shows what you were last doing, and tables say how old that is. Your own plugins can take it with
+  `LATEST_PARAM`; see "Helpers" in the plugin docs.
+- **A plugin's result can carry a `brief`,** at most two short lines that stand for it in the TUI's small panels.
+  Without one, the panel shows the result's first lines.
 - **The REPL opens on a summary of your log.** After loading, `ox lift.ox` prints a few panels side by side:
   `srpe -o load`, `progress -n 3`, `movements -n 8`, `mix` and `weighin -o stats`, leaving out any with nothing to
   show. Pick your own panels, any plugin command as you'd type it, or turn it off at startup, from the log:

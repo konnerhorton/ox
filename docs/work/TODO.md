@@ -66,7 +66,8 @@ living doc and delete it here.
   The shared SQL bins (`ox.sql_utils.TIME_BINS`, used by `volume` and `e1rm`) disagree with each other: `weekly`
   starts on Sunday (`%w`), `weekly-num` numbers Monday-based weeks (`%W`), while `srpe`'s `weekly-num` is
   Sunday-based (`%U`). Make them agree when the setting lands.
-  Trigger: a second user, or a second plugin that bins by week.
+  Trigger: a second user, or a second plugin that bins by week. The second is met since `tui-panels`: `movements -o
+  overdue` looks for training in consecutive Sunday–Saturday weeks (`ox.sql_utils.week_start`, which `srpe` shares).
 
 - [ ] **#20 An `X` rating for planned sessions' sRPE.** A planned session (`completed: false`) can only carry an
   `srpe:` line with a numeric rating, which reads as a guess at effort. Writing `srpe: X PT1H` would plan the
@@ -116,7 +117,8 @@ living doc and delete it here.
   functions returning 8-tuples) and fills the globals `PLUGINS`, `USER_PLUGINS` and `LOAD_WARNINGS`. Wanted: a path in;
   a complete loaded log with every problem out, or an error and nothing changed. Checked 2026-12-23:
   - A load that fails after the plugins load (two stored queries with one name) leaves the registry changed. A user
-    plugin is lost only if the same edit removed its `@plugin` line.
+    plugin is lost only if the same edit removed its `@plugin` line. The TUI works around it by putting the registry
+    back (`restore_plugins` in `tui.py`), which this can drop.
   - An error in an included file is reported with its line but no file name (`Diagnostic` has no file field).
   - Importing `ox.tui` imports `prompt_toolkit`, through `ox.cli`.
   - `docs/api-reference.md` publishes `from ox.cli import parse_file`, so that import must keep working or be changed
