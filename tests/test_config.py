@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from ox.config import ConfigError, config_path, default_log
+from ox.config import ConfigError, config_path, default_log, log_argument
 
 
 @pytest.fixture
@@ -120,3 +120,17 @@ def test_unknown_keys_warn(config):
         log,
         [f"{config}: unknown key: editor", f"{config}: unknown key: colours"],
     )
+
+
+# AC 16
+@pytest.mark.parametrize(
+    "path, typed",
+    [
+        ("./training.txt", "./training.txt"),
+        ("training.ox", "training.ox"),
+        ("logs/training.txt", "logs/training.txt"),
+        ("/logs/training", "/logs/training"),
+    ],
+)
+def test_log_argument(path, typed):
+    assert log_argument(Path(path)) == typed

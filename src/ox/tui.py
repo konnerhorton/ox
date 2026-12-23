@@ -21,6 +21,7 @@ from textual.widgets import Footer, Label, ListItem, ListView, Static
 
 from ox.builtins.progress import session_changes
 from ox.cli import err_console, load_log
+from ox.config import log_argument
 from ox.data import TrainingLog, TrainingSession
 from ox.editor import editor_command
 from ox.plugins import PLUGINS, PanelsResult, PluginContext, TableResult
@@ -377,7 +378,8 @@ class OxApp(App):
             return Text(self.message)
         if n := len(self.ox_log.diagnostics):
             return Text(
-                f"{n} parse error(s): run 'ox {self.file} lint'", style="yellow"
+                f"{n} parse error(s): run 'ox {log_argument(self.file)} lint'",
+                style="yellow",
             )
         return Text("")
 

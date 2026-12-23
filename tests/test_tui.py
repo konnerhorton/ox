@@ -451,6 +451,16 @@ def test_parse_errors_in_the_status_line(tmp_path):
 
 
 # AC 16
+def test_parse_error_hint_keeps_the_dot_slash(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    Path("training.txt").write_text("nonsense line\n")
+
+    async def body(app, pilot):
+        assert "run 'ox ./training.txt lint'" in status(app)
+
+    run_app(make_app(Path("./training.txt")), body)
+
+
 def test_read_only(tui_log):
     files = [tui_log, tui_log.parent / "more.ox"]
     before = [(f.read_bytes(), f.stat().st_mtime_ns) for f in files]

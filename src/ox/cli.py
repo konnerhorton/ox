@@ -31,7 +31,7 @@ from ox.data import (
     TrainingSession,
     WeighIn,
 )
-from ox.config import ConfigError, default_log, is_log_argument
+from ox.config import ConfigError, default_log, is_log_argument, log_argument
 from ox.completion import ReplCompleter, _session_name_index
 from ox.db import create_db
 from ox.grammar import LANGUAGE
@@ -74,6 +74,15 @@ REPL_COMMANDS = [
     "exit",
     "quit",
 ]
+
+
+SHELL_ONLY = ("tui",)
+"""Commands that exist only in the one-shot form."""
+
+
+def known_command(command: str) -> bool:
+    """Whether ox or a loaded plugin has the command."""
+    return command in REPL_COMMANDS or command in SHELL_ONLY or command in PLUGINS
 
 
 def build_completer(log: TrainingLog) -> ReplCompleter:
@@ -562,9 +571,10 @@ def run_command(state: Session, command: str, args: str) -> int:
         return run_lint(state.log)
     if command == "add":
         return run_add_command(state, args)
-    if command == "tui":
+    if command in SHELL_ONLY:
         err_console.print(
-            f"tui works only from the shell: ox {state.file} tui",
+            f"{command} works only from the shell: "
+            f"ox {log_argument(state.file)} {command}",
             style="red",
             markup=False,
             soft_wrap=True,
@@ -659,6 +669,15 @@ def _print_message(text: str, style: str) -> None:
     err_console.print(text, style=style, markup=False, highlight=False, soft_wrap=True)
 
 
+def print_log_hint(word: str) -> None:
+    """If `word`, taken as a command, is a file here, say how to open it as a log."""
+    if os.path.isfile(word):
+        _print_message(
+            f"To use the file {word} as the log, write {log_argument(Path(word))}",
+            "yellow",
+        )
+
+
 def split_log(
     ctx: click.Context, words: tuple[str, ...]
 ) -> tuple[Path, tuple[str, ...]]:
@@ -675,6 +694,8 @@ def split_log(
         file, warnings = default_log(os.environ)
     except ConfigError as e:
         _print_message(str(e), "red")
+        if words:
+            print_log_hint(words[0])
         ctx.exit(USAGE)
     for warning in warnings:
         _print_message(warning, "yellow")
@@ -724,12 +745,20 @@ def cli(ctx, words):
     Results print on stdout, everything else on stderr. Exit codes: 0 the
     command ran, 1 it failed, 2 the command line was wrong.
     """
+    first_word = words[0] if words else ""
     file, words = split_log(ctx, words)
     command, args = (words[0], words[1:]) if words else (None, ())
     if command is not None and command.lower() == "tui":
         ctx.exit(run_tui(file, args))
     if command is not None:
-        ctx.exit(run_once(file, command.lower(), args))
+        code = run_once(file, command.lower(), args)
+        if (
+            code == USAGE
+            and not is_log_argument(first_word)
+            and not known_command(command.lower())
+        ):
+            print_log_hint(command)
+        ctx.exit(code)
 
     try:
         err_console.print(f"[cyan]Loading {file}...[/cyan]")
@@ -768,11 +797,7 @@ def cli(ctx, words):
                 code = run_command(state, command, args)
                 if command == "add" and code == OK and reload_session(state):
                     session.completer = build_completer(state.log)
-                elif (
-                    command not in REPL_COMMANDS
-                    and command not in PLUGINS
-                    and command != "tui"
-                ):
+                elif not known_command(command):
                     console.print("Type 'help' for available commands")
 
         except KeyboardInterrupt:

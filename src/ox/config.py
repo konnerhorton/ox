@@ -26,6 +26,13 @@ def is_log_argument(word: str) -> bool:
     )
 
 
+def log_argument(path: Path) -> str:
+    """`path` as typed on a command line, so that ox takes it as a log: `Path`
+    drops the `./` that a name without `.ox` needs."""
+    text = str(path)
+    return text if is_log_argument(text) else os.path.join(".", text)
+
+
 def config_path(env) -> Path:
     """`$XDG_CONFIG_HOME/ox/config.toml`, else `~/.config/ox/config.toml`.
 

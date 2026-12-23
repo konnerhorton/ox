@@ -232,3 +232,35 @@ def test_config_file_is_never_written(log, config):
     ox("volume", "-m", "squat")
     ox(log, "lint")
     assert list(config.parent.iterdir()) == []
+
+
+# AC 12
+HINT = "To use the file Training.txt as the log, write ./Training.txt"
+
+
+@pytest.mark.parametrize("has_config", [True, False])
+def test_hint_for_a_log_without_the_extension(log, config, has_config):
+    if not has_config:
+        config.unlink()
+    Path("Training.txt").write_text(LOG)
+    result = ox("Training.txt", "mix")
+    assert result.exit_code == 2
+    assert result.stderr.splitlines()[-1] == HINT
+    assert result.stdout == ""
+
+
+def test_no_hint_without_such_a_file(log, config):
+    result = ox("bogus")
+    assert result.exit_code == 2
+    assert result.stderr == "Unknown command: bogus\n"
+    Path("volume").touch()  # a known command used wrongly isn't a log
+    assert "To use the file" not in ox("volume").stderr
+    Path("bogus").touch()  # nor is a word after a named log
+    assert "To use the file" not in ox(log, "bogus").stderr
+
+
+# AC 16
+def test_repl_prints_a_command_that_works(config):
+    Path("training.txt").write_text(LOG)
+    result = run(None, ["tui" + ENTER, "exit" + ENTER], argv=["./training.txt"])
+    assert "tui works only from the shell: ox ./training.txt tui\n" in result.stderr
