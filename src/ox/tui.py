@@ -19,7 +19,6 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.widgets import Footer, Label, ListItem, ListView, Static
 
-from ox.builtins.progress import session_changes
 from ox.cli import err_console, load_log
 from ox.config import log_argument
 from ox.data import TrainingLog, TrainingSession
@@ -28,10 +27,10 @@ from ox.plugins import (
     PLUGINS,
     PanelsResult,
     PluginContext,
-    TableResult,
     run_command,
 )
 from ox.render import panels_renderable, result_renderable
+from ox.session_view import notes_renderable, session_renderable
 
 LIST_WIDTH = 36
 
@@ -57,50 +56,6 @@ def session_label(s: TrainingSession) -> Text:
         text.append(" ")
         text.append("planned", style="yellow")
     return text
-
-
-def _location(s: TrainingSession, root: Path) -> str | None:
-    if s.file is None:
-        return None
-    return f"{os.path.relpath(s.file, root)}:{s.line}"
-
-
-def detail_renderable(
-    log: TrainingLog, s: TrainingSession, root: Path
-) -> RenderableType:
-    """The detail pane: a header, the session as `to_ox()` writes it, then the
-    changes since the previous session of its name.
-
-    Args:
-        log: The loaded log, which `s` is one of
-        s: The session to show
-        root: The directory the header's `file:line` is relative to
-    """
-    header = Text()
-    header.append(s.name or "(no name)", style="bold")
-    header.append(f"  {s.date.isoformat()}")
-    if not s.completed:
-        header.append("  ")
-        header.append("planned", style="yellow")
-    if (where := _location(s, root)) is not None:
-        header.append(f"  {where}", style="dim")
-
-    parts: list[RenderableType] = [header, Text(""), Text(s.to_ox()), Text("")]
-    if s.name is None:
-        parts.append(Text("No name, so nothing to compare.", style="dim"))
-        return Group(*parts)
-    prev = log.last_session(s.name, before=s)
-    if prev is None:
-        parts.append(Text(f"First session named {s.name}.", style="dim"))
-        return Group(*parts)
-    rows = session_changes(prev, s)
-    parts.append(Text(f"Since {prev.date.isoformat()}", style="bold"))
-    if rows == [("", "no changes")]:
-        parts.append(Text("No changes.", style="dim"))
-    else:
-        table = TableResult(columns=["movement", "change"], rows=rows)
-        parts.append(result_renderable(table, footer=False))
-    return Group(*parts)
 
 
 def home_renderable(ctx: PluginContext) -> RenderableType:
@@ -380,7 +335,9 @@ class OxApp(App):
         """Show one session's detail in the main pane."""
         self.selected = s
         pane = self.query_one("#pane", Static)
-        pane.update(detail_renderable(self.ox_log, s, self.root))
+        body = session_renderable(self.ox_log, s, self.root)
+        notes = notes_renderable(self.ox_log, s)
+        pane.update(Group(body, Text(""), notes) if notes else body)
         main = self.query_one("#main", VerticalScroll)
         main.border_title = f"{s.date.isoformat()} {s.name or '(no name)'}"
         main.scroll_home(animate=False)

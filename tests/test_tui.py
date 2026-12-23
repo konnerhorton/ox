@@ -6,6 +6,7 @@ test wraps an async body in `asyncio.run`.
 
 import asyncio
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -120,6 +121,11 @@ def pane_text(app: OxApp) -> str:
     return plain(app.query_one("#pane").content)
 
 
+def cells(text: str) -> list[list[str]]:
+    """Each line of a printed table as its cells."""
+    return [re.split(r"\s{2,}", line.strip()) for line in text.splitlines()]
+
+
 def list_items(app: OxApp) -> list[SessionItem]:
     return list(app.query_one(SessionList).query(SessionItem))
 
@@ -208,10 +214,9 @@ def test_down_shows_the_newest_session(tui_log):
         assert app.query_one("#main").border_title == "2026-11-20 upper"
         text = pane_text(app)
         assert text.splitlines()[0] == "upper  2026-11-20  planned  log.ox:19"
-        assert "@session\ndate: 2026-11-20\nname: upper\ncompleted: false" in text
-        assert "Since 2026-11-08" in text
-        assert "pullup" in text and "BW 3x8 → BW 3x10" in text
-        assert "dip" not in text.split("Since")[1]
+        assert "last time (2026-11-08)" in text
+        assert ["pullup", "BW 3x10", "BW 3x8"] in cells(text)
+        assert ["dip", "BW 3x8", "BW 3x8"] in cells(text)
 
     run_app(make_app(tui_log), body)
 
@@ -237,8 +242,8 @@ def test_detail_cases(tui_log):
         await pilot.press("j")
         await pilot.pause()
         text = pane_text(app)
-        assert "Since 2026-11-01" in text
-        assert "BW 3x5 → BW 3x8" in text
+        assert "last time (2026-11-01)" in text
+        assert ["pullup", "BW 3x8", "BW 3x5"] in cells(text)
 
         await pilot.press("j")
         await pilot.pause()
@@ -256,21 +261,6 @@ def test_detail_cases(tui_log):
         assert app.query_one(SessionList).index == 0
 
     run_app(make_app(tui_log), body)
-
-
-def test_unchanged_session_says_no_changes(tmp_path):
-    path = tmp_path / "log.ox"
-    block = "@session\ndate: {}\nname: a\nsquat: 100kg 5x5\n@end\n\n"
-    path.write_text(block.format("2026-01-01") + block.format("2026-01-08"))
-
-    async def body(app, pilot):
-        await pilot.press("down")
-        await pilot.pause()
-        text = pane_text(app)
-        assert "Since 2026-01-01" in text
-        assert "No changes." in text
-
-    run_app(make_app(path), body)
 
 
 # AC 4
@@ -299,14 +289,6 @@ def test_tab_moves_focus_to_the_main_pane(tui_log):
         assert app.focused is app.query_one("#main")
 
     run_app(make_app(tui_log), body)
-
-
-def _sessions(text: str, tmp_path):
-    path = tmp_path / "log.ox"
-    path.write_text(text)
-    log, db, _ = load_log(path)
-    db.close()
-    return log
 
 
 # AC 8
