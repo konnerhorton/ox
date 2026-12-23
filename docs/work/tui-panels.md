@@ -531,3 +531,6 @@ resize across 100 columns while a plot shows, an edit made in another window, an
   (2026-12-23), through a `spare` field on `TableResult` that any plugin can use. `weighin -o stats` is still cut.
 - **`test_lint.py` before `test_cli_oneshot.py` fails `test_add_needs_a_terminal`,** before this unit too: the REPL
   tests leave a prompt_toolkit input behind. Pytest's own order hides it.
+- **The sessions list is an `OptionList`,** not a `ListView` (2026-12-23, after the build). A `ListView` holds two widgets
+  for each session, and laying out the author's 1,211 took about 6 of the 7 seconds the TUI needed to open. An
+  `OptionList` is one widget. Its own up and down go round from one end to the other, so `SessionList` replaces them.

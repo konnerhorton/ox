@@ -19,7 +19,8 @@ from textual import events
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
-from textual.widgets import Footer, Label, ListItem, ListView, Static
+from textual.widgets import Footer, OptionList, Static
+from textual.widgets.option_list import Option
 
 from ox import plot
 from ox.builtins.summary import PanelPair, tui_panels
@@ -123,46 +124,51 @@ class SessionsBox(Vertical):
         self.app.select(None)
 
 
-class SessionItem(ListItem):
+class SessionItem(Option):
     """A list line that knows its session."""
 
     def __init__(self, session: TrainingSession):
         self.session = session
         self.label = session_label(session)
-        super().__init__(Label(self.label))
+        super().__init__(self.label)
 
 
-class SessionList(ListView):
-    """The sessions list."""
+class SessionList(OptionList):
+    """The sessions list. One widget draws every line: a widget for each session
+    takes seconds to lay out on a long log."""
 
     BINDINGS = [
         Binding("k", "cursor_up", show=False),
         Binding("j", "cursor_down", show=False),
-        Binding("home", "first", show=False),
-        Binding("end", "last", show=False),
         Binding("pageup", "page(-1)", show=False),
         Binding("pagedown", "page(1)", show=False),
     ]
 
+    def __init__(self, sessions: list[TrainingSession], id: str):
+        super().__init__(*map(SessionItem, sessions), id=id, compact=True)
+        self.highlighted = None  # OptionList starts on the first line
+
     @property
     def session(self) -> TrainingSession | None:
         """The highlighted session, or None."""
-        item = self.highlighted_child
+        item = self.highlighted_option
         return item.session if isinstance(item, SessionItem) else None
 
-    def action_first(self) -> None:
-        if len(self):
-            self.index = 0
+    def move(self, step: int) -> None:
+        """Move the highlight by `step` lines, stopping at the ends."""
+        if self.option_count:
+            index = (self.highlighted or 0) + step
+            self.highlighted = min(self.option_count - 1, max(0, index))
 
-    def action_last(self) -> None:
-        if len(self):
-            self.index = len(self) - 1
+    # OptionList's own go round from one end to the other
+    def action_cursor_up(self) -> None:
+        self.move(-1)
+
+    def action_cursor_down(self) -> None:
+        self.move(1)
 
     def action_page(self, direction: int) -> None:
-        if not len(self):
-            return
-        step = max(1, self.scrollable_content_region.height - 1)
-        self.index = min(len(self) - 1, max(0, (self.index or 0) + direction * step))
+        self.move(direction * max(1, self.scrollable_content_region.height - 1))
 
 
 class Pane(VerticalScroll, can_focus=False):
@@ -236,9 +242,6 @@ class OxApp(App):
     #sessions {{
         height: auto;
         max-height: 100%;
-    }}
-    #sessions Label {{
-        width: 100%;
         text-wrap: nowrap;
         text-overflow: ellipsis;
     }}
@@ -314,13 +317,13 @@ class OxApp(App):
         with Horizontal():
             with Vertical(id="column"):
                 yield VerticalScroll(id="panels", can_focus=False)
-                items = [SessionItem(s) for s in ordered_sessions(self.ox_log)]
+                sessions = ordered_sessions(self.ox_log)
                 box = SessionsBox(id="sessions-box")
                 box.border_title = "0 Sessions"
                 with box:
-                    yield SessionList(*items, id="sessions", initial_index=None)
+                    yield SessionList(sessions, id="sessions")
                     empty = Static("No sessions.", id="empty")
-                    empty.display = not items
+                    empty.display = not sessions
                     yield empty
             with Vertical():
                 yield Pane(id="upper")
@@ -414,8 +417,8 @@ class OxApp(App):
         self.selection = index
         sessions = self.query_one(SessionList)
         if index is None:
-            if sessions.index is None and len(sessions):
-                sessions.index = 0
+            if sessions.highlighted is None and sessions.option_count:
+                sessions.highlighted = 0
             self.set_focus(sessions)
         else:
             self.set_focus(None)
@@ -477,7 +480,7 @@ class OxApp(App):
             top, lower.styles.height = split(rows, *needed)
         upper.styles.height = top
 
-    def on_list_view_highlighted(self) -> None:
+    def on_option_list_option_highlighted(self) -> None:
         if self.selection is None:
             self.show_selection()
 
@@ -546,33 +549,32 @@ class OxApp(App):
         self.reload_error = None
         self.loaded_at = datetime.now()
 
-        same_session = await self.replace_sessions()
+        same_session = self.replace_sessions()
         await self.rerun_panels()
         if self.selection is None:
             self.show_selection(keep_scroll=same_session)
         self.update_status()
 
-    async def replace_sessions(self) -> bool:
+    def replace_sessions(self) -> bool:
         """Fill the list from the new log, keeping the highlighted session; return
         whether it's still there. If not, the highlight stays at its position."""
         sessions = self.query_one(SessionList)
-        old, old_index = sessions.session, sessions.index
+        old, old_index = sessions.session, sessions.highlighted
         ordered = ordered_sessions(self.ox_log)
-        await sessions.clear()
-        await sessions.extend(SessionItem(s) for s in ordered)
+        sessions.set_options(SessionItem(s) for s in ordered)
         self.query_one("#empty").display = not ordered
         if not ordered:
             return False
         if old is None:
             if self.selection is None:
-                sessions.index = 0
+                sessions.highlighted = 0
             return False
         key = (old.file, old.date, old.name)
         for i, s in enumerate(ordered):
             if (s.file, s.date, s.name) == key:
-                sessions.index = i
+                sessions.highlighted = i
                 return True
-        sessions.index = min(old_index or 0, len(ordered) - 1)
+        sessions.highlighted = min(old_index or 0, len(ordered) - 1)
         return False
 
     def find_panel(self, old: PanelPair, index: int) -> tuple[int | None, bool]:

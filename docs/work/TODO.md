@@ -133,3 +133,9 @@ living doc and delete it here.
   break doesn't show: 6 months of the author's log is 19 bars for about 26 weeks. Every week in the window should have
   its place, and a week with no sessions should look different from one whose sessions have no `srpe:`. Trigger:
   `tui-panels` is done.
+
+- [ ] **#34 `pint` slows every command's start.** Importing `ox.cli` takes about 0.6 s, and `pint` is some 0.35 s of
+  it: about 0.2 s to import, and 0.15 s to build the `UnitRegistry` in `ox.units` (measured 2026-12-23). Options: build
+  the registry on first use, define only the units ox needs, or try `pint`'s on-disk cache (`cache_folder`). Any command
+  that loads a log with weights needs the registry, so building it later only helps those that don't. Trigger: one-shot
+  commands feel slow, or `quick-add` (#30) makes them frequent.

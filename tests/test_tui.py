@@ -181,7 +181,7 @@ def cells(text: str) -> list[list[str]]:
 
 
 def list_items(app: OxApp) -> list[SessionItem]:
-    return list(app.query_one(SessionList).query(SessionItem))
+    return list(app.query_one(SessionList).options)
 
 
 # AC 1
@@ -219,6 +219,30 @@ def test_empty_log_says_no_sessions(tmp_path):
         assert app.query_one("#empty").display
 
     run_app(make_app(path), body)
+
+
+def test_a_long_log_adds_no_widgets(tmp_path):
+    # A widget for each session made a log of 1,200 take 6 seconds to open
+    async def count(app, pilot):
+        counts.append(len(app.query("*")))
+
+    counts = []
+    for n in (1, 300):
+        path = tmp_path / f"{n}.ox"
+        path.write_text("2026-01-01 T squat: 100kg 5x5\n" * n)
+        run_app(make_app(path), count)
+    assert counts[0] == counts[1]
+
+
+def test_the_highlight_stops_at_the_ends(tui_log):
+    async def body(app, pilot):
+        sessions = app.query_one(SessionList)
+        await pilot.press("0", "up")
+        assert sessions.highlighted == 0
+        await pilot.press("end", "down")
+        assert sessions.highlighted == 4
+
+    run_app(make_app(tui_log), body)
 
 
 # AC 12
@@ -288,7 +312,7 @@ def test_failed_reload_keeps_the_last_good_log(tui_log, monkeypatch):
         )
         assert len(list_items(app)) == 5
         assert pane_text(app) == before
-        assert app.query_one(SessionList).index == 0
+        assert app.query_one(SessionList).highlighted == 0
 
         monkeypatch.setattr(ox.tui, "load_log", load_log)
         await app.reload()
@@ -311,13 +335,13 @@ def test_reload_keeps_the_highlighted_session(tui_log):
         await pilot.pause()
         assert app.selected_session().name == "upper"
         assert app.selected_session().date.isoformat() == "2026-11-08"
-        assert app.query_one(SessionList).index == 2
+        assert app.query_one(SessionList).highlighted == 2
 
         append(tui_log, "\n2026-11-25 T row: 50kg 3x10\n")
         await app.check_for_changes()
         await pilot.pause()
         assert app.selected_session().name == "upper"
-        assert app.query_one(SessionList).index == 3
+        assert app.query_one(SessionList).highlighted == 3
         assert pane_title(app) == "2026-11-08 upper"
 
     run_app(make_app(tui_log), body)
@@ -331,7 +355,7 @@ def test_reload_falls_back_to_the_same_position(tui_log):
         os.utime(tui_log, ns=(0, tui_log.stat().st_mtime_ns + 1_000_000_000))
         await app.check_for_changes()
         await pilot.pause()
-        assert app.query_one(SessionList).index == 4
+        assert app.query_one(SessionList).highlighted == 4
         assert app.selected_session().date.isoformat() == "2026-11-02"
 
     run_app(make_app(tui_log), body)
@@ -725,7 +749,7 @@ def test_clicks_select(full_log):
         await pilot.click(app.query(PanelBox)[2])
         await pilot.pause()
         assert (selected_boxes(app), pane_title(app)) == (["3 Mix"], "Mix")
-        await pilot.click(list_items(app)[1])
+        await pilot.click(SessionList, offset=(2, 1))
         await pilot.pause()
         assert selected_boxes(app) == ["0 Sessions"]
         assert pane_title(app) == "2026-10-14 a"
