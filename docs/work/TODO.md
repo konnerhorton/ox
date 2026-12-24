@@ -99,3 +99,14 @@ living doc and delete it here.
   say more about skill work than a load number. No plugin lists them yet, and `summary` only arranges plugins that
   exist. Note the `training` view drops movement entries with no sets, so the plugin must read `movements`.
   Trigger: a plugin that lists `skill:` entries.
+
+- [ ] **#27 Per-editor line forms for the TUI's `e`.** It passes `+<line>` only, which vi, nano, micro, emacs and
+  kak take; VS Code (`-g file:line`) and others open the file at the top. A table of forms keyed on the editor's
+  name would fix it. Trigger: someone uses an editor that doesn't take `+N`.
+
+- [ ] **#28 The TUI watching an include that's missing.** It polls only the files it read, so creating a missing
+  include shows up only after the log itself changes or `e` reloads. Watching the missing paths too would fix it.
+  Trigger: it trips someone up.
+
+- [ ] **#29 What the summary's `'enabled': False` means once the REPL is gone.** It says only whether the REPL
+  prints the summary at startup; the TUI always shows it as home. Trigger: `retire-repl`.

@@ -7,7 +7,8 @@ Testing philosophy:
 """
 
 import pytest
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from pathlib import Path
 
 from ox.parse import (
     weight_text_to_quantity,
@@ -931,3 +932,35 @@ class TestPluginDirective:
             (tmp_path / "sub" / "inc.ox").resolve(),
             2,
         )
+
+
+class TestSessionSourceLocation:
+    """Sessions carry the file and 1-based line they were parsed from (tui AC 14)."""
+
+    def test_block_and_singleline(self, tmp_path):
+        from ox.cli import parse_file
+
+        p = tmp_path / "log.ox"
+        p.write_text(
+            "# a comment\n"
+            "2026-01-01 T squat: 100kg 5x5\n"
+            "\n"
+            "@session\n"
+            "date: 2026-01-02\n"
+            "name: upper\n"
+            "pullup: BW 3x5\n"
+            "@end\n"
+        )
+        single, block = parse_file(p).sessions
+        assert (single.file, single.line) == (p.resolve(), 2)
+        assert (block.file, block.line) == (p.resolve(), 4)
+
+    def test_location_not_compared(self):
+        from dataclasses import replace
+
+        from ox.data import TrainingSession
+
+        s = TrainingSession(date=date(2026, 1, 1), completed=True, movements=())
+        moved = replace(s, file=Path("/x.ox"), line=7)
+        assert moved == s
+        assert hash(moved) == hash(s)

@@ -277,7 +277,9 @@ def _line_value(raw_entry: Node, line_type: str, field_name: str) -> str | None:
     return line.child_by_field_name(field_name).text.decode("utf-8").strip()
 
 
-def process_singleline_entry(raw_entry: Node) -> TrainingSession:
+def process_singleline_entry(
+    raw_entry: Node, file: Path | None = None
+) -> TrainingSession:
     """Process a single-line entry node.
 
     A single-line entry is always completed — planning is expressed only by a
@@ -285,10 +287,16 @@ def process_singleline_entry(raw_entry: Node) -> TrainingSession:
     name of its own, so `to_ox()` can put it back on one line.
     """
     date, movement = process_singleline_completed_session(raw_entry)
-    return TrainingSession(date=date, completed=True, movements=movement)
+    return TrainingSession(
+        date=date,
+        completed=True,
+        movements=movement,
+        file=file,
+        line=raw_entry.start_point[0] + 1,
+    )
 
 
-def process_session_block(raw_entry: Node) -> TrainingSession:
+def process_session_block(raw_entry: Node, file: Path | None = None) -> TrainingSession:
     """Process a session block node.
 
     The block's metadata lives on its `date:` / `name:` / `completed:` /
@@ -324,6 +332,8 @@ def process_session_block(raw_entry: Node) -> TrainingSession:
         srpe_rating=srpe_rating,
         srpe_duration=srpe_duration,
         srpe_note=srpe_note,
+        file=file,
+        line=raw_entry.start_point[0] + 1,
     )
 
 
@@ -406,19 +416,22 @@ def process_plugin_directive(node: Node, file: Path) -> PluginDirective:
     )
 
 
-def process_node(node: Node) -> TrainingSession | Note | StoredQuery | None:
+def process_node(
+    node: Node, file: Path | None = None
+) -> TrainingSession | Note | StoredQuery | None:
     """Process any node type and return appropriate data structure.
 
     Args:
         node: Tree-sitter node to process
+        file: The file the node was parsed from, recorded on sessions
 
     Returns:
         TrainingSession, Note, StoredQuery, or None
     """
     if node.type == "singleline_entry":
-        return process_singleline_entry(node)
+        return process_singleline_entry(node, file)
     if node.type == "session_block":
-        return process_session_block(node)
+        return process_session_block(node, file)
     if node.type == "note_entry":
         return process_note_entry(node)
     if node.type == "query_entry":

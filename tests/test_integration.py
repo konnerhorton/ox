@@ -121,6 +121,27 @@ class TestIncludeDirective:
         names = {s.movements[0].name for s in log.sessions}
         assert names == {"pullups", "bench-press"}
 
+    def test_included_session_carries_its_file(self, tmp_path):
+        """An included session records the include's path; log.files lists both (tui AC 14)."""
+        child = tmp_path / "child.ox"
+        child.write_text("\n2025-01-11 T bench-press: 135lb 5x5\n")
+
+        main = tmp_path / "main.ox"
+        main.write_text('2025-01-10 T pullups: BW 5x10\n@include "child.ox"\n')
+
+        log = parse_file(main)
+        inc = next(s for s in log.sessions if s.movements[0].name == "bench-press")
+        assert (inc.file, inc.line) == (child.resolve(), 2)
+        assert log.files == (main.resolve(), child.resolve())
+
+    def test_files_leave_out_missing_and_circular(self, tmp_path):
+        a = tmp_path / "a.ox"
+        b = tmp_path / "b.ox"
+        a.write_text('@include "b.ox"\n@include "gone.ox"\n')
+        b.write_text('@include "a.ox"\n')
+
+        assert parse_file(a).files == (a.resolve(), b.resolve())
+
     def test_nested_includes(self, tmp_path):
         """Nested includes (a -> b -> c) all merge."""
         c = tmp_path / "c.ox"

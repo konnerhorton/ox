@@ -1,5 +1,10 @@
 # Unreleased
 
+- **Browse your log full-screen: `ox <file> tui`.** Your sessions on the left, newest first, and the summary's
+  panels beside them. Move into the list and the main pane shows the highlighted session and what changed since
+  the last one with the same name. `e` opens the session in `$VISUAL` or `$EDITOR` at its line, and the screen
+  reloads when you save, or when the log changes in another window. `Esc` goes back to the summary, `q` quits. The
+  TUI only reads the log. See "tui" in the CLI reference.
 - **The REPL opens on a summary of your log.** After loading, `ox lift.ox` prints a few panels side by side:
   `srpe -o load`, `progress -n 3`, `movements -n 8`, `mix` and `weighin -o stats`, leaving out any with nothing to
   show. Pick your own panels, any plugin command as you'd type it, or turn it off at startup, from the log:

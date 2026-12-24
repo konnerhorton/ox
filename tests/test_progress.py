@@ -271,3 +271,25 @@ def test_examples(name):
 # AC 10
 def test_documented():
     assert "### `progress`" in (ROOT / "docs" / "plugins.md").read_text()
+
+
+def test_session_changes_direct():
+    from ox.builtins.progress import session_changes
+    from ox.data import Movement, TrainingSession, TrainingSet
+
+    def mv(name, reps):
+        return Movement(name, [TrainingSet(reps=reps)], None)
+
+    def session(day, *movements):
+        return TrainingSession(
+            date=date(2026, 1, day), completed=True, movements=movements, name="a"
+        )
+
+    prev = session(1, mv("squat", 5), mv("dip", 8))
+    cur = session(2, mv("squat", 3), mv("row", 10))
+    assert session_changes(prev, cur) == [
+        ("squat", "BW 1x5 → BW 1x3"),
+        ("row", "added: BW 1x10"),
+        ("dip", "dropped: BW 1x8"),
+    ]
+    assert session_changes(prev, prev) == [("", "no changes")]
