@@ -15,8 +15,9 @@ Example .ox line:
 """
 
 from ox import plot
+from ox.builtins._entries import session_window
 from ox.plugins import PlotResult, PluginContext, TableResult
-from ox.sql_utils import SINCE_PARAM, UNTIL_PARAM, time_window
+from ox.sql_utils import LATEST_PARAM, SINCE_PARAM, UNTIL_PARAM
 from ox.units import Q_
 
 
@@ -50,14 +51,19 @@ def estimated_1rm(
     x_scale=None,
     since=None,
     until=None,
+    latest=None,
+    today=None,
 ):
     """Estimated 1RM progression for a movement.
 
     Finds sets where the movement note contains "^rm", takes the
     heaviest set per movement line, and calculates estimated 1RM.
-    `since` and `until` limit it to a window (see `ox.sql_utils.time_window`).
+    `since` and `until`, or `latest`, limit it to a window (see
+    `ox.sql_utils.time_window`); `latest` counts back from the newest completed
+    session.
     """
-    span_clause, span_params = time_window(since, until).sql("t.date")
+    span, warnings = session_window(ctx.db, since, until, latest, today)
+    span_clause, span_params = span.sql("t.date")
     if formula not in FORMULAS:
         raise ValueError(
             f"Unknown formula '{formula}'. Choose from: {', '.join(FORMULAS)}"
@@ -89,7 +95,9 @@ def estimated_1rm(
         if output == "plot":
             return PlotResult([])
         return TableResult(
-            ["date", f"estimated_1rm ({unit})", f"weight ({unit})", "reps"], []
+            ["date", f"estimated_1rm ({unit})", f"weight ({unit})", "reps"],
+            [],
+            warnings=warnings,
         )
 
     seen_dates = {}
@@ -121,7 +129,7 @@ def estimated_1rm(
         return PlotResult(plot.scatter(dates, values, **kwargs))
 
     columns = ["date", f"estimated_1rm ({unit})", f"weight ({unit})", "reps"]
-    return TableResult(columns, result)
+    return TableResult(columns, result, warnings=warnings)
 
 
 def register():
@@ -183,6 +191,7 @@ def register():
                 },
                 SINCE_PARAM,
                 UNTIL_PARAM,
+                LATEST_PARAM,
             ],
         }
     ]

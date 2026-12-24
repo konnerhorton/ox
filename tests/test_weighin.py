@@ -1,5 +1,7 @@
 """Tests for the weighin builtin report plugin."""
 
+from datetime import date
+
 import pytest
 
 from ox.builtins.weighin import (
@@ -8,6 +10,7 @@ from ox.builtins.weighin import (
     _windowed_rolling_avg,
     weigh_in_report,
 )
+from ox.cli import load_log
 from ox.data import TrainingLog
 from ox.plugins import PluginContext, PlotResult
 
@@ -278,7 +281,7 @@ class TestWeighInPluginRegistration:
 
         load_plugins()
         params = {p["name"] for p in PLUGINS["weighin"]["params"]}
-        assert params == {"unit", "output", "window", "since", "until"}
+        assert params == {"unit", "output", "window", "since", "until", "latest"}
 
 
 class TestTimeWindow:
@@ -375,3 +378,61 @@ class TestTimeWindow:
         )
         run_plugin(_ctx(weigh_in_multi_scale_db), "weighin", "--since 8x")
         assert "--since: '8x' isn't a window." in capsys.readouterr().err
+
+
+class TestBrief:
+    """docs/work/tui-panels.md AC 7 and 25."""
+
+    TODAY = date(2026, 10, 31)
+
+    def _brief(self, tmp_path, lines: str, **kwargs):
+        path = tmp_path / "log.ox"
+        path.write_text(lines)
+        _log, db, ctx = load_log(path)
+        try:
+            return weigh_in_report(ctx, today=self.TODAY, **kwargs).brief
+        finally:
+            db.close()
+
+    @pytest.mark.parametrize("output", ["table", "stats", "plot"])
+    def test_latest_and_trend(self, tmp_path, output):
+        # 184.8 to 185.2 in 14 days: 0.4 / 14 * 7 = +0.2 a week
+        lines = "2026-10-10 W 184.8lb\n2026-10-24 W 185.2lb\n"
+        brief = self._brief(tmp_path, lines, output=output)
+        assert brief == ("185.2 lb latest", "+0.2 lb per week")
+
+    def test_trend_is_for_the_latest_scale(self, tmp_path):
+        # home: 184 to 183 in 7 days = -1.0 a week; the gym scale reads 5 lb more
+        lines = (
+            '2026-10-01 W 190lb "gym"\n2026-10-10 W 184lb "home"\n'
+            '2026-10-12 W 189lb "gym"\n2026-10-17 W 183lb "home"\n'
+        )
+        assert self._brief(tmp_path, lines) == ("183.0 lb latest", "-1.0 lb per week")
+
+    def test_no_trend_just_after_switching_scales(self, tmp_path):
+        lines = (
+            '2026-10-01 W 190lb "gym"\n2026-10-10 W 189lb "gym"\n'
+            '2026-10-17 W 183lb "home"\n2026-10-17 W 184lb "home"\n'
+        )
+        assert self._brief(tmp_path, lines) == ("184.0 lb latest",)
+
+    def test_no_negative_zero(self, tmp_path):
+        # 185.00 to 184.99 in 7 days = -0.01 a week
+        lines = "2026-10-10 W 185lb\n2026-10-17 W 184.99lb\n"
+        assert self._brief(tmp_path, lines)[1] == "+0.0 lb per week"
+
+    def test_unit(self, tmp_path):
+        lines = "2026-10-10 W 80kg\n"
+        assert self._brief(tmp_path, lines, unit="kg") == ("80.0 kg latest",)
+
+    def test_old_data(self, tmp_path):
+        """AC 25."""
+        lines = "2026-07-01 W 186lb\n2026-07-12 W 185.2lb\n"
+        assert self._brief(tmp_path, lines, output="stats", latest="3m") == (
+            "185.2 lb on 2026-07-12",
+            "none in last 3 months",
+        )
+
+    def test_no_data(self, tmp_path):
+        lines = "2026-07-12 W 185.2lb\n"
+        assert self._brief(tmp_path, lines, since="3m") == ()

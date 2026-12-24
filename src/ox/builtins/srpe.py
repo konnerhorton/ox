@@ -17,6 +17,7 @@ Usage:
     srpe -o load --since 2026-09-01
     srpe -o acwr -s 4w
     srpe --since 2025-01-01 --until 2025-12-31
+    srpe -o plot --latest 6m
 """
 
 import dataclasses
@@ -26,8 +27,9 @@ from collections import defaultdict
 from datetime import date as _date, timedelta as _timedelta
 
 from ox import plot
+from ox.builtins._entries import session_window
 from ox.plugins import PlotResult, PluginContext, TableResult
-from ox.sql_utils import SINCE_PARAM, UNTIL_PARAM, time_window
+from ox.sql_utils import LATEST_PARAM, SINCE_PARAM, UNTIL_PARAM, Window, week_start
 
 
 def _extract_srpe_data(ctx: PluginContext) -> list[tuple[str, float, float, float]]:
@@ -89,11 +91,6 @@ def _daily_au(data: list[tuple[str, float, float, float]]) -> dict[_date, float]
     return dict(daily)
 
 
-def _week_start(d: _date) -> _date:
-    """The Sunday on or before *d*: srpe's weeks run Sunday to Saturday."""
-    return d - _timedelta(days=(d.weekday() + 1) % 7)
-
-
 def _weekly_daily_buckets(
     daily: dict[_date, float],
 ) -> dict[_date, list[float]]:
@@ -108,7 +105,7 @@ def _weekly_daily_buckets(
     weeks: dict[_date, list[float]] = defaultdict(list)
     d = first
     while d <= last:
-        weeks[_week_start(d)].append(daily.get(d, 0.0))
+        weeks[week_start(d)].append(daily.get(d, 0.0))
         d += _timedelta(days=1)
     return weeks
 
@@ -304,7 +301,8 @@ def _load_report(
     week's Sunday; an empty one counts as 0. The projection divides the week
     so far by the share of a full week's AU usually done by the same day
     (pooled over the full weeks), and is left blank under 25%. The 8-week
-    average uses the last 8 full weeks; the median week uses all of them.
+    average uses the last 8 full weeks; the median week uses all of them. The
+    brief is the last 7 days and the 8-week average.
     """
     daily = {d: au for d, au in _daily_au(data).items() if d <= as_of}
     if not daily:
@@ -314,14 +312,16 @@ def _load_report(
         return sum(au for d, au in daily.items() if first <= d <= last)
 
     day = _DAY_NAMES[as_of.weekday()]
-    w0 = _week_start(as_of)
+    w0 = week_start(as_of)
     k = (as_of - w0).days + 1
     week_ago = as_of - _timedelta(days=6)
+    last_7 = round(au_between(week_ago, as_of))
+    brief = (f"{last_7} last 7 days",)
     so_far = au_between(w0, as_of)
     rows = [
         (
             "last 7 days",
-            round(au_between(week_ago, as_of)),
+            last_7,
             f"from {week_ago.isoformat()}",
         ),
         (
@@ -345,7 +345,7 @@ def _load_report(
             ("8-week average", None, note),
             ("median week", None, note),
         ]
-        return TableResult(_LOAD_COLUMNS, rows)
+        return TableResult(_LOAD_COLUMNS, rows, brief=brief)
 
     totals = [au_between(w, w + _timedelta(days=6)) for w in sundays]
     done = sum(au_between(w, w + _timedelta(days=k - 1)) for w in sundays)
@@ -364,7 +364,8 @@ def _load_report(
     recent_note = f"range {_au_range(recent)}"
     if len(recent) < 8:
         recent_note = f"{_weeks(len(recent))}, {_au_range(recent)}"
-    rows.append(("8-week average", round(statistics.mean(recent)), recent_note))
+    average = round(statistics.mean(recent))
+    rows.append(("8-week average", average, recent_note))
     rows.append(
         (
             "median week",
@@ -372,7 +373,8 @@ def _load_report(
             f"{_weeks(len(totals))}, {_au_range(totals)}",
         )
     )
-    return TableResult(_LOAD_COLUMNS, rows)
+    brief += (f"{average} 8-week average",)
+    return TableResult(_LOAD_COLUMNS, rows, brief=brief)
 
 
 def _strain_risk(monotony: float | None, strain: float | None) -> str:
@@ -392,6 +394,7 @@ def srpe_report(
     output: str = "table",
     since: str | None = None,
     until: str | None = None,
+    latest: str | None = None,
     *,
     today: _date | None = None,
 ):
@@ -410,15 +413,18 @@ def srpe_report(
         since: Start of the window (see `ox.sql_utils.time_window`); for
             `load`, the start of the full weeks it compares against
         until: End of the window; for `load`, the as-of date
+        latest: The window's length, ending at the newest completed session
         today: The date relative windows count back from, and `load`'s
             default as-of date (default `date.today()`; tests pass it)
 
     Only completed sessions count. Every table carries a warning when the log
     has planned sessions with an `srpe:` line.
     """
-    result = _srpe_result(ctx, bin, output, since, until, today)
+    span, old = session_window(ctx.db, since, until, latest, today)
+    result = _srpe_result(ctx, bin, output, span, today or _date.today())
     if isinstance(result, TableResult):
-        result = dataclasses.replace(result, warnings=_planned_warning(ctx))
+        warnings = (*old, *_planned_warning(ctx))
+        result = dataclasses.replace(result, warnings=warnings)
     return result
 
 
@@ -426,18 +432,16 @@ def _srpe_result(
     ctx: PluginContext,
     bin: str,
     output: str,
-    since: str | None,
-    until: str | None,
-    today: _date | None,
+    span: Window,
+    today: _date,
 ):
-    span = time_window(since, until, today)
     _valid_outputs = ("table", "plot", "acwr", "monotony", "strain", "load")
     if output not in _valid_outputs:
         raise ValueError(f"output must be one of: {', '.join(_valid_outputs)}")
 
     data = _extract_srpe_data(ctx)
     if output == "load":
-        return _load_report(data, span.end or today or _date.today(), span.start)
+        return _load_report(data, span.end or today, span.start)
     if output == "acwr":
         report = _acwr_report(data)
         rows = [r for r in report.rows if span.contains(r[0])]
@@ -494,7 +498,7 @@ def _compute_period(date_str: str, bin: str) -> str:
     if bin == "daily":
         return d.isoformat()
     elif bin == "weekly":
-        return _week_start(d).isoformat()
+        return week_start(d).isoformat()
     elif bin == "weekly-num":
         # %U: Sunday-based week numbers
         return d.strftime("%Y-W%U")
@@ -527,6 +531,7 @@ def register():
                 },
                 SINCE_PARAM,
                 UNTIL_PARAM,
+                LATEST_PARAM,
             ],
         }
     ]

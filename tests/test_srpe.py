@@ -693,3 +693,20 @@ def test_load_one_full_week_and_bin_ignored(load_log):
         today=date(2025, 2, 11),
     )
     assert monthly.rows == rows
+
+
+# docs/work/tui-panels.md AC 7
+def test_load_brief(load_log):
+    # G1: 300 + 300 + 200 in the 7 days to 02-25; weeks of 600, 900 and 300
+    result = _load(load_log, date(2025, 2, 25), since="2025-02-02")
+    assert result.brief == ("800 last 7 days", "600 8-week average")
+
+
+def test_load_brief_without_a_full_week(load_log):
+    result = _load(load_log, date(2025, 2, 25), since="2025-02-17")
+    assert result.brief == ("800 last 7 days",)
+
+
+def test_no_brief_without_data(load_log):
+    assert _load(load_log, date(2025, 2, 1)).brief == ()
+    assert srpe_report(load_log).brief == ()

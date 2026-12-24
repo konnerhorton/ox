@@ -8,6 +8,8 @@ match the `PlotResult.lines` contract consumed by the CLI.
 import calendar
 import math
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date as _date
 from typing import Literal
@@ -19,13 +21,29 @@ _SCALE_MONTHS = {"month": 1, "quarter": 3, "year": 12}
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 
-_DEFAULT_WIDTH = 60
+_default_width = 60  # changed only by default_width()
 _DEFAULT_HEIGHT = 22  # empirical: even 3-row tick spacing for 6–7 y-ticks
 
 _EMPTY_MESSAGE = "Not enough data to plot."
 
 _SCATTER_MARKERS = ["dot", "cross", "star", "heart", "at"]
 _LINE_MARKER = "braille"
+
+
+@contextmanager
+def default_width(width: int) -> Iterator[None]:
+    """Draw plots `width` columns wide inside the `with` block.
+
+    Only for plots whose plugin passes no `width` of its own. The TUI uses it to
+    fit plots to its main pane.
+    """
+    global _default_width
+    old = _default_width
+    _default_width = width
+    try:
+        yield
+    finally:
+        _default_width = old
 
 
 @dataclass(frozen=True, slots=True)
@@ -268,7 +286,7 @@ def scatter(
     *,
     y_label: str,
     title: str | None = None,
-    width: int = _DEFAULT_WIDTH,
+    width: int | None = None,
     height: int = _DEFAULT_HEIGHT,
     y_step: float | None = None,
     x_scale: Scale | None = None,
@@ -285,7 +303,7 @@ def scatter(
         values: Numeric y-values, aligned with ``dates``.
         y_label: Label rendered beneath the y-axis.
         title: Optional plot title.
-        width: Plot width in characters.
+        width: Plot width in characters (default 60; see `default_width`).
         height: Plot height in rows. Affects tick visual spacing.
         y_step: Override the auto-picked y-tick increment. If None, a
             nice step (1/2/5 × 10ⁿ, max 25) is chosen from the data span.
@@ -302,7 +320,7 @@ def scatter(
         return [_EMPTY_MESSAGE]
     plt.clf()
     plt.theme("clear")
-    plt.plot_size(width, height)
+    plt.plot_size(width or _default_width, height)
     plt.date_form("Y-m-d")
     plt.scatter(dates, values)
     yticks, y_bottom, y_top = _whole_number_yticks(values, step=y_step)
@@ -324,7 +342,7 @@ def multi_series(
     *,
     y_label: str,
     title: str | None = None,
-    width: int = _DEFAULT_WIDTH,
+    width: int | None = None,
     height: int = _DEFAULT_HEIGHT,
     y_step: float | None = None,
     x_scale: Scale | None = None,
@@ -339,7 +357,7 @@ def multi_series(
         series: Data series to overlay. Empty series are skipped.
         y_label: Label rendered beneath the y-axis.
         title: Optional plot title.
-        width: Plot width in characters.
+        width: Plot width in characters (default 60; see `default_width`).
         height: Plot height in rows.
         y_step: Override the auto-picked y-tick increment.
         x_scale: One of "week", "month", "quarter", "year" to force
@@ -356,7 +374,7 @@ def multi_series(
 
     plt.clf()
     plt.theme("clear")
-    plt.plot_size(width, height)
+    plt.plot_size(width or _default_width, height)
     plt.date_form("Y-m-d")
 
     scatter_idx = 0
@@ -391,7 +409,7 @@ def bar(
     *,
     y_label: str,
     title: str | None = None,
-    width: int = _DEFAULT_WIDTH,
+    width: int | None = None,
     height: int = _DEFAULT_HEIGHT,
     y_step: float | None = None,
 ) -> list[str]:
@@ -406,7 +424,7 @@ def bar(
         values: Bar heights, aligned with ``labels``.
         y_label: Label rendered beneath the y-axis.
         title: Optional plot title.
-        width: Plot width in characters.
+        width: Plot width in characters (default 60; see `default_width`).
         height: Plot height in rows.
         y_step: Override the auto-picked y-tick increment.
 
@@ -418,7 +436,7 @@ def bar(
         return [_EMPTY_MESSAGE]
     plt.clf()
     plt.theme("clear")
-    plt.plot_size(width, height)
+    plt.plot_size(width or _default_width, height)
     plt.bar(labels, values, width=0.5)
     if y_step is not None:
         yticks, y_bottom, y_top = _whole_number_yticks([0.0, *values], step=y_step)

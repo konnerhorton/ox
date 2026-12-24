@@ -11,7 +11,6 @@ from ox.add import (
     check_note,
     check_srpe,
     last_movements,
-    last_session,
     parse_date,
     prefill_text,
     run_add,
@@ -69,33 +68,6 @@ def log_path(tmp_path):
 @pytest.fixture
 def log(log_path):
     return parse_file(log_path)
-
-
-# AC 1: the named session's last instance
-def test_last_session(log):
-    session = last_session(log, "Upper Day")
-    assert session.date == date(2025, 1, 8)
-    assert session.format == "5/3/1 wave"
-    assert [prefill_text(m) for m in session.movements] == [
-        "bench-press: 140lb 5x5",
-        "pullups: BW 3x10",
-    ]
-
-
-def test_last_session_planned_or_unknown(log):
-    assert last_session(log, "Lower Day") is None
-    assert last_session(log, "upper day") is None
-    assert last_session(log, "Nope") is None
-
-
-def test_last_session_tie_takes_later_in_log(tmp_path):
-    path = tmp_path / "log.ox"
-    path.write_text(
-        "@session\ndate: 2025-01-01\nname: A\nsquat: 100lb 1x1\n@end\n"
-        "@session\ndate: 2025-01-01\nname: A\nsquat: 110lb 1x1\n@end\n"
-    )
-    session = last_session(parse_file(path), "A")
-    assert prefill_text(session.movements[0]) == "squat: 110lb 1x1"
 
 
 # AC 2: a movement's last instance, note dropped

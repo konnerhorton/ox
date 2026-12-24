@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from ox.cli import load_log, run_plugin
+from ox.builtins.progress import pair_movements
+from ox.cli import load_log, parse_file, run_plugin
 from ox.plugins import PLUGINS, load_plugins
 from ox.sql_utils import parse_plugin_args
 
@@ -251,6 +252,7 @@ def test_parses_full_flag_string():
         "limit": 3,
         "since": "6m",
         "until": "2026-11-01",
+        "latest": None,
     }
 
 
@@ -293,3 +295,28 @@ def test_session_changes_direct():
         ("dip", "dropped: BW 1x8"),
     ]
     assert session_changes(prev, prev) == [("", "no changes")]
+
+
+# docs/work/tui-panels.md, plan step 2
+def test_pair_movements(tmp_path):
+    path = tmp_path / "log.ox"
+    path.write_text(
+        "@session\ndate: 2026-01-01\nname: a\n"
+        'squat: 100kg 5x5\nrow: 20kg 3x5\nskill: "note"\nsquat: 80kg 3x5\n'
+        "dip: BW 3x5\n@end\n\n"
+        "@session\ndate: 2026-01-08\nname: a\n"
+        'plank: PT30S 3x1\nsquat: 105kg 5x5\ndip: "sore"\nsquat: 85kg 3x5\n'
+        "squat: 60kg 1x5\n@end\n"
+    )
+    prev, cur = parse_file(path).sessions
+    squat1, row, _skill, squat2, dip = prev.movements
+    plank, new1, no_sets, new2, new3 = cur.movements
+    assert pair_movements(prev, cur) == [
+        (None, plank),
+        (squat1, new1),
+        (None, no_sets),
+        (squat2, new2),
+        (None, new3),
+        (row, None),
+        (dip, None),
+    ]

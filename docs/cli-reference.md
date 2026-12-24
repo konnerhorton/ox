@@ -9,7 +9,7 @@ icon: material/console
 ```bash
 ox training.ox                         # open the REPL
 ox training.ox volume -m squat -s 8w   # run one command and exit
-ox training.ox tui                     # browse sessions and the summary full-screen
+ox training.ox tui                     # browse sessions and panels full-screen
 ox volume -m squat -s 8w               # the same command on your default log
 ```
 
@@ -195,20 +195,31 @@ prompt.
 ox training.ox tui
 ```
 
-A full-screen interface for looking around the log. The sessions list is on the left, newest first: one line each
-with the date and the name (or, for a session with no name, its movements), and `planned` for a planned session.
-The main pane shows the summary's panels until you move into the list, then the highlighted session: its text as
-the log would hold it, where it is (`file:line`), and what changed since the last completed session with the same
-name. A planned session is compared with the last one you did.
+A full-screen interface for looking around the log. On the left is a column of small panels, each a plugin command with
+a brief of a line or two, and below them the sessions list. Whatever is selected shows in full on the right.
+
+- **Panels** answer where your training stands: load, movements you've let lapse, training mix and body weight. Choose
+  your own in the log; see [`summary`](plugins.md#summary). A panel can have a second view below its result, such as a
+  plot.
+- **Sessions** are newest first: one line each with the date and the name (or, for a session with no name, its
+  movements), and `planned` for a planned session. On the right, a table sets each movement beside the last completed
+  session with the same name. Rows that changed are highlighted, `new` or `dropped` marks a movement on one side only,
+  and `(srpe)` is the last row. The session's notes show below, its movements' and that day's `note` entries included.
 
 | Key | Action |
 |---|---|
-| `↓`/`j`, `↑`/`k` | Move through the sessions (the first move highlights the newest) |
-| `Home`/`End`, `PgUp`/`PgDn` | Jump through the list |
-| `Esc` | Back to the summary |
-| `Tab` | Switch between the list and the main pane; arrows then scroll the pane |
-| `e` | Edit the highlighted session in your editor (on the summary: the log, at the top) |
+| `1`–`9` | Select a panel |
+| `0` | Select the sessions list |
+| `Tab`, `Shift+Tab` | Select the next or previous one |
+| `↓`/`j`, `↑`/`k` | Move through the sessions |
+| `Home`/`End`, `PgUp`/`PgDn` | Jump through the sessions |
+| `J`, `K` | Scroll the right side down or up |
+| `Esc` | Back to the first panel |
+| `e` | Edit the highlighted session in your editor (with a panel selected: the log, at the top) |
 | `q` | Quit |
+
+Clicking a panel or a session selects it, and the mouse wheel scrolls. On a short terminal the panels that aren't
+selected shrink to their titles.
 
 The TUI never writes the log. `e` runs `$VISUAL`, or else `$EDITOR`, as `<editor> +<line> <file>`, which vi, vim,
 nvim, nano, micro, emacs and kak open at the session's line. Editors that take the line another way (VS Code wants
@@ -218,6 +229,7 @@ the TUI reloads.
 It also reloads within a second when the log or a file it includes changes, so an edit in another window or an
 `ox training.ox add` in another terminal shows up without a key. If a reload fails, the last good log stays on
 screen and the line above the footer says why. A newly created include isn't noticed until the log itself changes.
+That line also counts the log's parse errors, and shows the first problem with a plugin's or the summary's config.
 
 `tui` needs a terminal and takes no arguments. It works only from the shell, not at the `ox>` prompt.
 

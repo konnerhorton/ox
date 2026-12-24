@@ -66,7 +66,8 @@ living doc and delete it here.
   The shared SQL bins (`ox.sql_utils.TIME_BINS`, used by `volume` and `e1rm`) disagree with each other: `weekly`
   starts on Sunday (`%w`), `weekly-num` numbers Monday-based weeks (`%W`), while `srpe`'s `weekly-num` is
   Sunday-based (`%U`). Make them agree when the setting lands.
-  Trigger: a second user, or a second plugin that bins by week.
+  Trigger: a second user, or a second plugin that bins by week. The second is met since `tui-panels`: `movements -o
+  overdue` looks for training in consecutive Sunday–Saturday weeks (`ox.sql_utils.week_start`, which `srpe` shares).
 
 - [ ] **#20 An `X` rating for planned sessions' sRPE.** A planned session (`completed: false`) can only carry an
   `srpe:` line with a numeric rating, which reads as a guess at effort. Writing `srpe: X PT1H` would plan the
@@ -116,7 +117,8 @@ living doc and delete it here.
   functions returning 8-tuples) and fills the globals `PLUGINS`, `USER_PLUGINS` and `LOAD_WARNINGS`. Wanted: a path in;
   a complete loaded log with every problem out, or an error and nothing changed. Checked 2026-12-23:
   - A load that fails after the plugins load (two stored queries with one name) leaves the registry changed. A user
-    plugin is lost only if the same edit removed its `@plugin` line.
+    plugin is lost only if the same edit removed its `@plugin` line. The TUI works around it by putting the registry
+    back (`restore_plugins` in `tui.py`), which this can drop.
   - An error in an included file is reported with its line but no file name (`Diagnostic` has no file field).
   - Importing `ox.tui` imports `prompt_toolkit`, through `ox.cli`.
   - `docs/api-reference.md` publishes `from ox.cli import parse_file`, so that import must keep working or be changed
@@ -126,3 +128,14 @@ living doc and delete it here.
 
 - [ ] **#32 `/` to filter the TUI's sessions list** by session or movement name. The author's list is over 1,200 lines
   long. Trigger: `tui-panels` is done and finding an old session is still slow.
+
+- [ ] **#33 Gaps in `srpe -o plot`.** It draws a bar only for a week that has sRPE, side by side with the next, so a
+  break doesn't show: 6 months of the author's log is 19 bars for about 26 weeks. Every week in the window should have
+  its place, and a week with no sessions should look different from one whose sessions have no `srpe:`. Trigger:
+  `tui-panels` is done.
+
+- [ ] **#34 `pint` slows every command's start.** Importing `ox.cli` takes about 0.6 s, and `pint` is some 0.35 s of
+  it: about 0.2 s to import, and 0.15 s to build the `UnitRegistry` in `ox.units` (measured 2026-12-23). Options: build
+  the registry on first use, define only the units ox needs, or try `pint`'s on-disk cache (`cache_folder`). Any command
+  that loads a log with weights needs the registry, so building it later only helps those that don't. Trigger: one-shot
+  commands feel slow, or `quick-add` (#30) makes them frequent.

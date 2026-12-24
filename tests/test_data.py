@@ -669,3 +669,42 @@ class TestPerRepTotals:
     def test_volume_multiplies_by_reps(self):
         m = reparse_movement("pullup: 24kg 3x5")
         assert m.total_volume().to("kg").magnitude == pytest.approx(360)
+
+
+class TestLastSession:
+    """docs/work/tui-panels.md AC 9."""
+
+    @staticmethod
+    def _session(day: int, name: str | None = "a", completed: bool = True):
+        return TrainingSession(
+            date=date(2026, 1, day), completed=completed, movements=(), name=name
+        )
+
+    def test_latest_date_of_the_exact_name(self):
+        s = [self._session(8), self._session(1), self._session(9, "A")]
+        log = TrainingLog(tuple(s))
+        assert log.last_session("a") is s[0]
+        assert log.last_session("nope") is None
+
+    def test_same_date_takes_the_later_in_the_log(self):
+        s = [self._session(1), self._session(1)]  # equal, so told apart by identity
+        assert TrainingLog(tuple(s)).last_session("a") is s[1]
+
+    def test_planned_is_never_returned(self):
+        log = TrainingLog((self._session(1, completed=False),))
+        assert log.last_session("a") is None
+
+    def test_before(self):
+        s = [
+            self._session(1),
+            self._session(8),
+            self._session(8),
+            self._session(9, completed=False),
+            self._session(10),
+        ]
+        log = TrainingLog(tuple(s))
+        assert log.last_session("a", before=s[0]) is None
+        assert log.last_session("a", before=s[1]) is s[0]
+        assert log.last_session("a", before=s[2]) is s[1]
+        assert log.last_session("a", before=s[3]) is s[2]
+        assert log.last_session("a", before=s[4]) is s[2]

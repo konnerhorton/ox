@@ -38,7 +38,8 @@ Status and what's next: `STATUS.md`.
   first rather than relying on an earlier load.
 - TUI tests (`tests/test_tui.py`) are sync and wrap `App.run_test()` in `asyncio.run` (no async test plugin).
   Textual's headless driver can't suspend, so tests that press `e` replace `OxApp.run_editor` with a fake. On
-  `App`, `log` is Textual's logger: the app keeps the training log as `ox_log`.
+  `App`, `log` is Textual's logger: the app keeps the training log as `ox_log`. Pass `OxApp` a `today`, which it
+  hands to the panels' plugins, or their windows count from the real date.
 - Tests never read the real `~/.config/ox/config.toml`: an autouse fixture in `tests/conftest.py` points
   `XDG_CONFIG_HOME` at an empty folder. A script outside pytest that runs `ox` with no file does read it.
 - The REPL reads nothing from piped stdin ("Input is not a terminal"). To run a command from a script, use
@@ -61,13 +62,14 @@ Where the layout isn't obvious from the file names:
 src/ox/
   parse.py      - Tree-sitter node → data structures (the core parser)
   sql_utils.py  - Helpers for plugins: parse_plugin_args, plugin_usage, weight_sql_expr, time_bin_expr,
-                  time_window (--since/--until)
+                  time_window (--since/--until/--latest)
   plot.py       - Thin facade over plotext (scatter, multi_line, bar); returns PlotResult lines
   completion.py - REPL tab completion, including add's line and name completers
-  render.py     - Plugin results as rich renderables (tables, panels), shared by the REPL and the TUI
+  render.py     - How a plugin result looks: printed, as a panel's brief, and in full in the TUI's main pane
   config.py     - The default log: ~/.config/ox/config.toml, and the rule that tells a log from a command
   editor.py     - $VISUAL/$EDITOR command line, shared by `ox edit` and the TUI
-  tui.py        - `ox [FILE] tui`, the Textual app; imported only when tui runs
+  tui.py        - `ox [FILE] tui`, the Textual app: layout, keys, reloading; imported only when tui runs
+  session_view.py - A session as the TUI shows it: the comparison table and the notes (rich, no Textual)
   grammar.py    - LANGUAGE: the compiled grammar (C extension ox._grammar, built from _grammar.c by setup.py)
 tests/
   conftest.py      - Shared fixtures (simple_log_*, log_with_*, weigh_in_multi_scale_*, simple_db, example_db)

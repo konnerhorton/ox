@@ -14,7 +14,13 @@ calendar years (`30d`, `8w`, `6m`, `1y`), or a date (`2026-01-01`). Both ends ar
 the last seven days counting today, and `--since 2y --until 1y` is the year that ended a year ago. Either flag
 works alone. The window limits what's shown, not what's computed: a rolling value (`srpe -o acwr`, `weighin`'s
 rolling average) still uses the days before the start, and a binned output (weekly `volume`) keeps the bins at
-each edge, which may be partial. `srpe -o load` reads them differently; see its entry.
+each edge, which may be partial. `srpe -o load` reads them differently; see its entry. `mix` and `progress` take the
+same flags.
+
+`--latest` is for looking at a log after a break. It takes a count and unit, counted back from your newest completed
+session (for `weighin`, your newest weigh-in) and not from today: `--latest 3m` is the last 3 months you trained. When
+the same window counted from today would be empty, a table says so: `no sessions in the last 8 weeks; showing the 8
+weeks to 2026-04-30`. It can't be combined with `--since` or `--until`.
 
 ### `volume`
 
@@ -24,6 +30,7 @@ Volume over time for a movement.
 ox> volume -m squat
 ox> volume -m deadlift --bin monthly --unit kg
 ox> volume -m squat --since 8w
+ox> volume -m squat --latest 3m
 ```
 
 | Param | Default | Options |
@@ -33,6 +40,7 @@ ox> volume -m squat --since 8w
 | `-u/--unit` | `lb` | any mass unit |
 | `-s/--since` | none | start of the window: `8w`, `2026-01-01` |
 | `--until` | none | end of the window: `1y`, `2025-12-31` |
+| `--latest` | none | the window's length, ending at the newest data: `8w` |
 
 ### `e1rm`
 
@@ -52,6 +60,7 @@ ox> e1rm -m squat --since 2025-01-01 --until 2025-12-31
 | `-o/--output` | `table` | `table`, `plot` |
 | `-s/--since` | none | start of the window: `8w`, `2026-01-01` |
 | `--until` | none | end of the window: `1y`, `2025-12-31` |
+| `--latest` | none | the window's length, ending at the newest data: `8w` |
 
 Mark max-effort sets in your log with `^rm`:
 
@@ -77,6 +86,7 @@ ox> weighin --output stats --since 3m
 | `-w/--window` | `0` | rolling average window (days) for `plot`; `0` draws no average |
 | `-s/--since` | none | start of the window: `8w`, `2026-01-01` |
 | `--until` | none | end of the window: `1y`, `2025-12-31` |
+| `--latest` | none | the window's length, ending at the newest data: `8w` |
 
 With a window, `table`, `stats` and the plot's points cover only the weigh-ins in it; the rolling average still
 averages the days before its start.
@@ -114,6 +124,7 @@ ox> srpe -o load --since 2026-09-01
 | `-o/--output` | `table` | `table`, `plot`, `acwr`, `monotony`, `strain`, `load` |
 | `-s/--since` | none | start of the window: `8w`, `2026-01-01` |
 | `--until` | none | end of the window: `1y`, `2025-12-31` |
+| `--latest` | none | the window's length, ending at the newest data: `8w` |
 
 **Output modes:**
 
@@ -138,7 +149,8 @@ ox> srpe -o load --since 2026-09-01
   because a projection from so little of the week is mostly noise. The 8-week average uses the last 8 full weeks;
   the median week uses all of them, empty weeks included. `--until` sets the date the table is as of (default
   today), and sessions after it don't count. `--since` sets where the full weeks start (default: your first sRPE
-  session); it doesn't change the first two rows. `-b` doesn't apply.
+  session); it doesn't change the first two rows. `--latest 6m` does both: the table is as of your newest session. `-b`
+  doesn't apply.
 
 **Recording sRPE in your log:**
 
@@ -273,6 +285,7 @@ ox> movements -m squat-pistol,pullup-ring --short 2w
 ox> movements -m 'tag:skill,swim*'
 ox> movements --by group
 ox> movements --sort last -n 8
+ox> movements -o overdue
 ```
 
 | Param | Default | Options |
@@ -283,6 +296,7 @@ ox> movements --sort last -n 8
 | `--by` | `movement` | `movement`, `group` (one row per configured group) |
 | `--sort` | `ratio` | `ratio`, `last`, `name`, `short`, `long` |
 | `-n/--limit` | all | Keep the first N rows after sorting |
+| `-o/--output` | `table` | `table`, `overdue` (below) |
 
 **Columns:**
 
@@ -301,6 +315,25 @@ the usual gap, largest first, so 144 days on a 3-day habit comes before 26 days 
 usual gap follow, oldest `last` first, then rows never trained. The ratio orders the rows and isn't shown.
 `last` is oldest first; `name` is alphabetical; `short` and `long` are most days first. Ties sort by name.
 
+**Overdue.** `-o overdue` lists what you were training regularly and have let lapse: trained in two weeks in a row
+(Sunday to Saturday) within the last 3 months, and not in the last 2 weeks. A configured group counts as one, so
+swapping a movement for a variation in the same group doesn't make it overdue. Each group has one row, and so does each
+movement in no group. Overdue rows come first, longest since first; the rest follow, most recently trained first, and
+what was never trained is left out. `-m` and `watch` pick movements, and one that's in a group shows as its group.
+`--by`, `--sort`, `--short` and `--long` don't apply. In the TUI, `days 3m` is left out when the table doesn't fit.
+
+```
+ox> movements -o overdue
+  movement      overdue   since   last         days 3m
+ ──────────────────────────────────────────────────────
+  run           yes       20      2026-10-11   2
+  swing         yes       17      2026-10-14   2
+  front-lever             3       2026-10-28   3
+  squat                   13      2026-10-18   2
+
+4 row(s)
+```
+
 **Entries.** Wherever `movements` takes a list of movements (`-m`, `watch`, a group), each entry is one of:
 
 - `tag:<tag>`: the movements whose `@movement` definition holds that tag. A movement with no definition has no
@@ -316,7 +349,7 @@ that matches nothing prints a warning above the table.
 - `watch`: a list of entries, the rows shown by default. Without it, every movement shows.
 - `groups`: a dict from a group name to a list of entries. With `--by group`, each group is one row, trained on a
   day when any of its movements was, and every column comes from those days. A movement may be in several groups.
-  `watch` and `-m` don't apply to groups.
+  `watch` and `-m` don't apply to `--by group`.
 
 ```
 @plugin "movements" "{
@@ -355,12 +388,14 @@ mix and doesn't judge it: there is no target.
 ox> mix
 ox> mix --since 4w
 ox> mix --since 2026-09-01 --until 2026-10-31
+ox> mix -o waffle --latest 8w
 ```
 
 | Param | Default | Options |
 |---|---|---|
 | `-s/--since` | `8w` | The window's start: `30d`, `8w`, `6m`, `1y` or a date |
 | `--until` | none (no end) | The window's end, in the same forms |
+| `--latest` | none | The window's length, ending at the newest completed session: `8w` |
 
 **Columns:**
 
@@ -373,6 +408,10 @@ ox> mix --since 2026-09-01 --until 2026-10-31
   none, so single-line entries show in `days` and `sessions` but not here.
 - **AU %**: the category's share of the total AU, which does add up to 100 (give or take rounding). Blank when the
   window has no sRPE.
+
+**Waffle.** `-o waffle` draws the sRPE load as 100 coloured squares, one per 1%, with a legend: largest share first,
+`(uncategorized)` last. The shares are rounded so that they add up to 100. Work with no `srpe:` line has no load, so it
+has no squares; the table still counts its days.
 
 **Splitting a mixed session.** A session's AU is shared among its movement entries, each counting once: an `upper`
 session with three skill entries and two strength entries gives 60% of its AU to skill and 40% to strength. An
@@ -431,9 +470,10 @@ ox> progress -n 10
 | Param | Default | Options |
 |---|---|---|
 | `--session` | none (every name) | One session name, matched exactly (case included); quote a name with a space |
-| `-n/--limit` | 5, or none with `--session`, `--since` or `--until` | Keep the newest N sessions |
+| `-n/--limit` | 5, or none with `--session` or a window | Keep the newest N sessions |
 | `-s/--since` | none (no start) | The window's start: `30d`, `8w`, `6m`, `1y` or a date |
 | `--until` | none (no end) | The window's end, in the same forms |
+| `--latest` | none | The window's length, ending at the newest completed session: `8w` |
 
 Only completed sessions with a `name:` are listed or compared. Single-line entries and other unnamed sessions have
 nothing to compare with, and planned sessions (`completed: false`) are skipped, so a session is compared with the
@@ -524,7 +564,28 @@ doesn't open on empty boxes. Choose your own panels, in order, with a config:
 | Key | Default | Meaning |
 |---|---|---|
 | `enabled` | `True` | `False`: nothing at startup; `summary` still prints |
-| `panels` | the list above | Commands, one per panel. `[]`: nothing at startup, and `summary` prints `No panels.` |
+| `panels` | the list above | Commands, one per panel, or pairs of them (below). `[]`: nothing at startup, and `summary` prints `No panels.` |
+
+**In the TUI.** [`ox tui`](cli-reference.md#tui) shows the same `panels`, each as a small box with a brief, and the
+selected one in full. An item may be a pair of commands: the TUI shows the second below the first, and `summary` shows
+only the first.
+
+```
+@plugin "summary" "{'panels': [['srpe -o load', 'srpe -o plot --latest 6m'], 'movements -o overdue']}"
+```
+
+With no `panels`, the TUI has its own defaults, less any with nothing to show:
+
+| Panel | Command | Below it |
+|---|---|---|
+| Load | `srpe -o load` | `srpe -o plot --latest 6m` |
+| Movements | `movements -o overdue` | |
+| Mix | `mix --latest 8w` | `mix -o waffle --latest 8w` |
+| Weight | `weighin -o stats --latest 3m` | `weighin -o plot --latest 6m` |
+
+The TUI runs every panel's command when it opens, each time the log changes, and when a resize changes the plots' width.
+So don't use a command that writes a file as a panel (`wendler531` with `--file`): it would write again each time, and
+one that writes to the log would reload without end.
 
 Any plugin can be a panel, your own included, except `summary` itself and a plugin that returns panels. REPL
 commands such as `query` aren't plugins, so they can't be panels.
@@ -612,6 +673,14 @@ Each plugin function receives a `PluginContext` as its first argument and return
 `PlotResult` or `PanelsResult`. A `TableResult` may carry `warnings`, a tuple of strings, each printed in yellow above
 the table.
 
+A `TableResult`, `TextResult` or `PlotResult` may carry a `brief`, a tuple of at most two plain strings: what the TUI
+shows of the result in its small panel, such as `brief=("520 last 7 days", "500 8-week average")`. Don't fit it to a
+width. A lone line that's too long breaks after a comma, and items that still don't fit are left out with a ` …`.
+Without a brief, the panel shows a table's first two rows, or the first two lines that aren't blank.
+
+A `TableResult` may also name `spare` columns, such as `spare=("count",)`: the TUI leaves them out, the last one first,
+when the table is too wide for the space it has. The CLI always prints every column.
+
 A `PanelsResult` is several results side by side, as `summary` shows them. Each `Panel` has a title and either a
 `result` (a table, text or plot; not another `PanelsResult`) or a one-line `error`; a panel with neither shows
 `no data`. Its `warnings` print above the panels:
@@ -640,7 +709,7 @@ def my_plugin(ctx: PluginContext, movement: str, unit: str = "lb"):
     # return TableResult(columns, rows, warnings=("'x' matches no movement",))
 
     # Or return TextResult("generated .ox content")
-    # Or return PlotResult(["line1", "line2", ...])
+    # Or return PlotResult(["line1", "line2", ...]); a line may be a rich.text.Text, for colour
 
 def register():
     return {
@@ -685,7 +754,9 @@ after its flag offers movement names from the log (for `movements`, per comma-se
 `ox.sql_utils` has helpers for building plugin SQL and for taking a time window the way the builtins do.
 
 ```python
-from ox.sql_utils import SINCE_PARAM, UNTIL_PARAM, time_bin_expr, time_window, weight_sql_expr
+from ox.sql_utils import (
+    LATEST_PARAM, SINCE_PARAM, UNTIL_PARAM, old_data_warning, time_bin_expr, time_window, weight_sql_expr
+)
 ```
 
 `weight_sql_expr` and `time_bin_expr` each return a SQL expression as a string, to put in your query with an
@@ -702,19 +773,28 @@ know raises `ValueError`, and one that isn't a mass (`"meter"`) raises Pint's `D
 (`2025-01-08`), `weekly` (the date of that week's Sunday), `weekly-num` (`2025-W01`) or `monthly`
 (`2025-01`); any other name raises `ValueError`. `col` names the date column.
 
-**`time_window(since=None, until=None, today=None)`** turns `--since` and `--until` values into a `Window`, with
-the spellings and boundaries the builtins use (see "Built-in Plugins"): a count and unit counted back from `today`
+**`time_window(since=None, until=None, today=None, latest=None, newest=None)`** turns the flags' values into
+a `Window`, with the spellings and boundaries the builtins use (see "Built-in Plugins"): a count and unit counted back from `today`
 (default: today's date), or a `YYYY-MM-DD` date; months and years clamp to the end of a shorter month. A value
 that isn't one of those, or a start after the end, raises `ValueError`, which the REPL prints like a bad flag.
-Call it first in your plugin, so a bad value fails before any work.
+Call it first in your plugin, so a bad value fails before any work. For `--latest`, pass its value as `latest` and the
+date of your newest data as `newest`, a `date` no later than today; with no `newest` it counts back from today.
+
+**`old_data_warning(latest, newest, today, noun)`** returns the line a table should carry in its `warnings` when a
+`--latest` window shows old data, or `None` when it doesn't. `noun` is what the data is, such as `"sessions"`.
 
 **`Window`** has `start` and `end` (`datetime.date`, inclusive; `None` is unbounded) and two methods:
 `contains(d)` takes a `date` or an ISO date string, for filtering rows in Python; `sql(col="date")` returns a
 `(clause, params)` pair for a `WHERE`, such as `("date >= ? AND date <= ?", ("2026-01-01", "2026-03-31"))`, or
 `("1 = 1", ())` with neither bound. `col` is put in the clause as written.
 
-**`SINCE_PARAM`** and **`UNTIL_PARAM`** are the param descriptors for `-s/--since` and `--until`. Add them to your
-`params` and take `since=None, until=None`; the values reach your function as strings, for `time_window`.
+**`SINCE_PARAM`**, **`UNTIL_PARAM`** and **`LATEST_PARAM`** are the param descriptors for `-s/--since`, `--until` and
+`--latest`. Add them to your `params` and take `since=None, until=None, latest=None`; the values reach your function as
+strings, for `time_window`.
+
+**`ox.plot`** draws the builtins' plots: `scatter`, `multi_series` and `bar` each return lines for a `PlotResult`.
+They're 60 columns wide unless you pass `width`. The TUI draws them narrower on a small terminal, which works only for a plot
+that doesn't pass one.
 
 Weekly tonnage across all movements, in a unit you choose, over an optional window:
 

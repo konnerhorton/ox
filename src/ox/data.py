@@ -527,6 +527,30 @@ class TrainingLog:
         """
         return self.movement_history(name)[-1]
 
+    def last_session(
+        self, name: str, before: TrainingSession | None = None
+    ) -> TrainingSession | None:
+        """The last completed session named exactly `name`, or None.
+
+        Last by date, then by load order.
+
+        Args:
+            name: Session name
+            before: Look only at sessions that come before this one, which must
+                be one of the log's sessions (found by identity, since equal
+                sessions can appear twice). It may be a planned session.
+        """
+        limit = None
+        if before is not None:
+            position = next(i for i, s in enumerate(self.sessions) if s is before)
+            limit = (before.date, position)
+        found = [
+            (s.date, i)
+            for i, s in enumerate(self.sessions)
+            if s.completed and s.name == name and (limit is None or (s.date, i) < limit)
+        ]
+        return self.sessions[max(found)[1]] if found else None
+
     def movement_index(self) -> list[MovementIndexEntry]:
         """Every movement name in the log, most recently trained first.
 

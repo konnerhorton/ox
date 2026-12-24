@@ -43,14 +43,18 @@ What's built, what's open and what's next: [`STATUS.md`](STATUS.md).
   returns a table, text or a plot. A table may carry warnings, which print above it. A plugin may instead return
   panels (`PanelsResult`): titled tables, texts or plots, each with an error in its place if it failed, which the
   CLI lays out side by side. Panels don't nest.
+- **A result may carry a brief:** at most two plain lines that stand for it where there's no room for all of it, as in
+  the TUI's left column. It's optional, so any plugin can be a panel: without one, the result's first lines show.
 - **One file registers one plugin.** `@plugin "<file>.py"` loads it, relative to the `.ox` file that holds it.
 - **Plugins are configured from the log:** `@plugin "<name>" "<config>"`, or `@plugin "<file>.py" "<config>"` on the
   line that loads it. The config is a Python literal (it may span lines; inner strings use single quotes) that ox
   parses and the plugin interprets; ox checks only that it parses. The first config for a plugin wins. Settings live in
   the log, not beside it, so they travel with it and lint can check them.
-- **Time windows are two shared flags.** A plugin that reports over time takes `--since` and `--until`
+- **Time windows are three shared flags.** A plugin that reports over time takes `--since` and `--until`
   (`time_window` in `ox.sql_utils`): a count and unit (`30d`, `8w`, `6m`, `1y`) counted back from today, or an ISO
-  date; both ends inclusive. The window limits what's shown, not what's computed: rolling values still use earlier
+  date; both ends inclusive. `--latest` takes a count and unit counted back from the newest completed session (for
+  weigh-ins, the newest one), for looking at a log after a break. It can't be combined with the other two, and a table
+  says so when its data is old. The window limits what's shown, not what's computed: rolling values still use earlier
   data, and bins at the edges may be partial.
 
 ## CLI
@@ -65,6 +69,10 @@ What's built, what's open and what's next: [`STATUS.md`](STATUS.md).
   never writes it: editing goes through `$EDITOR`, and the TUI reloads when the log or an include changes.
 - **The REPL opens on the summary:** the `summary` builtin's panels, printed once after the load lines, as
   configured in the log. `reload` and `add` don't reprint it; `summary` does.
+- **The TUI is arranged like lazygit.** A left column holds the log's panels, each showing its brief, above the sessions
+  list; the main pane shows whatever is selected in full. The panels are the `summary` config's, as in the CLI. An item
+  there may be a pair of commands, the second shown in the lower pane; the CLI shows only the first. With none
+  configured, the two have different defaults, because the TUI shows what changed in a session on its own.
 - **`ox [FILE] edit` opens the log in `$VISUAL` or `$EDITOR`,** at the end. It exists only in the one-shot form and
   doesn't load the log, so it can open one that fails to load.
 - **The log is the first argument, or the default log when none is named.** The first argument is a log if it ends in
