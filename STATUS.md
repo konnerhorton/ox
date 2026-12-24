@@ -7,9 +7,6 @@
 3. `retire-repl`: bare `ox` and `ox <file>` open the TUI when there's a terminal, the REPL code goes, SPEC "CLI"
    updated. Start it once the new TUI has been used for a while.
 
-`tui`, `default-log` and `tui-panels` are built and unmerged, each on top of the last. They go to `main` together once
-the author accepts the new layout.
-
 Last checkpoint: 3, after repl-summary, 2026-11-25, `acb4910`.
 
 ## Open
