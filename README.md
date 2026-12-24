@@ -30,6 +30,17 @@ ox training.ox volume -m bench-press
 ox training.ox lint    # exit code 1 on an error: fits an editor's on-save hook
 ```
 
+Name your log in `~/.config/ox/config.toml` and leave it out from then on, in any folder:
+
+```toml
+log = "~/logs/training.ox"
+```
+
+```bash
+ox volume -m bench-press
+ox edit                # open the log in $EDITOR
+```
+
 A command prints its result on stdout and everything else on stderr, and exits 0 when it ran, 1 when it failed and
 2 when the command line was wrong.
 

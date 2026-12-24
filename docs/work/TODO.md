@@ -84,11 +84,6 @@ living doc and delete it here.
   session's date. In the summary, the `progress -n 3` panel is 74 columns wide on the author's log and nothing
   wraps. Trigger: use testing of `progress`.
 
-- [ ] **#23 A default log, so `ox` works without naming the file.** Options: an `OX_FILE` environment variable
-  (as hledger's `LEDGER_FILE`), or a user-level config file (`~/.config/ox/`). It needs a rule for telling the
-  file from a command; one proposed: the first argument is the file if it ends in `.ox`, else `$OX_FILE`. Until
-  then the first argument is always the file (SPEC "CLI"). Trigger: the author decides which they want.
-
 - [ ] **#24 `add` from flags or stdin.** The one-shot `add` prompts on the terminal and fails without one.
   Trigger: a script needs to write a session.
 
@@ -109,4 +104,25 @@ living doc and delete it here.
   Trigger: it trips someone up.
 
 - [ ] **#29 What the summary's `'enabled': False` means once the REPL is gone.** It says only whether the REPL
-  prints the summary at startup; the TUI always shows it as home. Trigger: `retire-repl`.
+  prints the summary at startup; the TUI ignores it and always shows the panels. Trigger: `retire-repl`.
+
+- [ ] **#30 `quick-add`: log one line from the shell, and see the latest sessions.** From the author's use of jrnl and
+  topydo (2026-12-23): `ox add "squat: 135lb 5x5"` appends a single-line entry dated today, `ox add yesterday "..."`
+  another day, and `ox last 5` shows the most recent sessions. `ox add` alone keeps its prompts. To settle: which date
+  words it takes, how it tells a date from a line, and whether it previews before writing. `add.py` already checks a
+  line with the parser before writing. Overlaps #24 (`add` from flags). Trigger: after `tui-panels` and #31.
+
+- [ ] **#31 Give loading a log its own module.** Loading lives in `cli.py` (`load_log`, `parse_file`, two private
+  functions returning 8-tuples) and fills the globals `PLUGINS`, `USER_PLUGINS` and `LOAD_WARNINGS`. Wanted: a path in;
+  a complete loaded log with every problem out, or an error and nothing changed. Checked 2026-12-23:
+  - A load that fails after the plugins load (two stored queries with one name) leaves the registry changed. A user
+    plugin is lost only if the same edit removed its `@plugin` line.
+  - An error in an included file is reported with its line but no file name (`Diagnostic` has no file field).
+  - Importing `ox.tui` imports `prompt_toolkit`, through `ox.cli`.
+  - `docs/api-reference.md` publishes `from ox.cli import parse_file`, so that import must keep working or be changed
+    on purpose. Most test files import from `ox.cli` too.
+
+  Trigger: after `tui-panels`, before `retire-repl`.
+
+- [ ] **#32 `/` to filter the TUI's sessions list** by session or movement name. The author's list is over 1,200 lines
+  long. Trigger: `tui-panels` is done and finding an old session is still slow.

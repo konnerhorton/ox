@@ -33,7 +33,7 @@ def run(path, keys: list[str], argv: list[str] | None = None) -> Result:
         feeder = threading.Thread(target=feed, args=(pipe,), daemon=True)
         feeder.start()
         with create_app_session(input=pipe, output=DummyOutput()):
-            result = CliRunner().invoke(cli, argv or [str(path)])
+            result = CliRunner().invoke(cli, [str(path)] if argv is None else argv)
         feeder.join()
     assert result.exception is None or isinstance(result.exception, SystemExit), (
         result.output

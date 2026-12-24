@@ -1,5 +1,6 @@
 """Command-line interface for ox."""
 
+import os
 import shlex
 import sqlite3
 import sys
@@ -30,8 +31,10 @@ from ox.data import (
     TrainingSession,
     WeighIn,
 )
+from ox.config import ConfigError, default_log, is_log_argument, log_argument
 from ox.completion import ReplCompleter, _session_name_index
 from ox.db import create_db
+from ox.editor import editor_command, last_line, run_editor
 from ox.grammar import LANGUAGE
 from ox.lint import collect_diagnostics
 from ox.plugins import (
@@ -72,6 +75,15 @@ REPL_COMMANDS = [
     "exit",
     "quit",
 ]
+
+
+SHELL_ONLY = ("edit", "tui")
+"""Commands that exist only in the one-shot form."""
+
+
+def known_command(command: str) -> bool:
+    """Whether ox or a loaded plugin has the command."""
+    return command in REPL_COMMANDS or command in SHELL_ONLY or command in PLUGINS
 
 
 def build_completer(log: TrainingLog) -> ReplCompleter:
@@ -560,9 +572,10 @@ def run_command(state: Session, command: str, args: str) -> int:
         return run_lint(state.log)
     if command == "add":
         return run_add_command(state, args)
-    if command == "tui":
+    if command in SHELL_ONLY:
         err_console.print(
-            f"tui works only from the shell: ox {state.file} tui",
+            f"{command} works only from the shell: "
+            f"ox {log_argument(state.file)} {command}",
             style="red",
             markup=False,
             soft_wrap=True,
@@ -634,12 +647,17 @@ def run_once(file: Path, command: str, args: tuple[str, ...]) -> int:
         state.db.close()
 
 
+def has_screen() -> bool:
+    """Whether the TUI can open: stdin and stdout are both a terminal."""
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
 def run_tui(file: Path, args: tuple[str, ...]) -> int:
     """Open the full-screen interface on `file`; return its exit code."""
     if args:
-        err_console.print("Usage: ox <file> tui", style="yellow", markup=False)
+        err_console.print("Usage: ox [FILE] tui", style="yellow", markup=False)
         return USAGE
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+    if not has_screen():
         err_console.print("tui needs a terminal", style="red")
         return FAILED
     from ox.tui import run  # Textual is imported only when the TUI runs
@@ -647,48 +665,135 @@ def run_tui(file: Path, args: tuple[str, ...]) -> int:
     return run(file)
 
 
+def run_edit(file: Path, args: tuple[str, ...]) -> int:
+    """Open the log at its end in the user's editor; return the exit code.
+
+    Doesn't load the log, so it can open one that fails to load.
+    """
+    if args:
+        err_console.print("Usage: ox [FILE] edit", style="yellow", markup=False)
+        return USAGE
+    file = file.resolve()
+    try:
+        argv = editor_command(os.environ, file, last_line(file))
+    except OSError as e:
+        _print_message(f"couldn't read {file}: {e.strerror or e}", "red")
+        return FAILED
+    except ValueError as e:
+        _print_message(f"couldn't read $VISUAL or $EDITOR: {e}", "red")
+        return FAILED
+    if argv is None:
+        _print_message("set $EDITOR (or $VISUAL) to edit", "red")
+        return FAILED
+    try:
+        code = run_editor(argv)
+    except OSError as e:
+        _print_message(f"couldn't run {argv[0]}: {e}", "red")
+        return FAILED
+    if code != 0:
+        _print_message(f"{argv[0]} exited with {code}", "red")
+        return FAILED
+    return OK
+
+
+def _print_message(text: str, style: str) -> None:
+    """Print a message holding a path on stderr, without wrapping the path."""
+    err_console.print(text, style=style, markup=False, highlight=False, soft_wrap=True)
+
+
+def print_log_hint(word: str) -> None:
+    """If `word`, taken as a command, is a file here, say how to open it as a log."""
+    if os.path.isfile(word):
+        _print_message(
+            f"To use the file {word} as the log, write {log_argument(Path(word))}",
+            "yellow",
+        )
+
+
+def split_log(
+    ctx: click.Context, words: tuple[str, ...]
+) -> tuple[Path, tuple[str, ...]]:
+    """The log to use and the words after it: the first word if it names a log,
+    else the default log. Exits 2 when neither gives a log that exists."""
+    if words and is_log_argument(words[0]):
+        log_type = click.Path(exists=True, dir_okay=False, path_type=Path)
+        try:
+            return log_type.convert(words[0], None, ctx), words[1:]
+        except click.BadParameter as e:
+            e.param_hint = "'FILE'"
+            raise
+    try:
+        file, warnings = default_log(os.environ)
+    except ConfigError as e:
+        _print_message(str(e), "red")
+        if words:
+            print_log_hint(words[0])
+        ctx.exit(USAGE)
+    for warning in warnings:
+        _print_message(warning, "yellow")
+    return file, words
+
+
 class _OxCommand(click.Command):
-    """Shows the usage as `FILE [COMMAND [ARGS]...]`: ARGS only follow a COMMAND."""
+    """Shows the usage as `[FILE] [COMMAND [ARGS]...]`; click sees only words."""
 
     def collect_usage_pieces(self, ctx: click.Context) -> list[str]:
-        return [self.options_metavar, "FILE", "[COMMAND [ARGS]...]"]
+        return [self.options_metavar, "[FILE]", "[COMMAND [ARGS]...]"]
 
 
 @click.command(
     cls=_OxCommand,
     context_settings={"ignore_unknown_options": True, "allow_interspersed_args": False},
 )
-@click.argument("file", type=click.Path(exists=True, path_type=Path))
-@click.argument("command", required=False)
-@click.argument("args", nargs=-1, type=click.UNPROCESSED)
+@click.argument("words", nargs=-1, type=click.UNPROCESSED)
 @click.version_option(version=_pkg_version("ox-train"))
 @click.pass_context
-def cli(ctx, file, command, args):
+def cli(ctx, words):
     """Plain text training log analyzer.
 
     \b
-    ox FILE                    open the interactive REPL on FILE
-    ox FILE COMMAND [ARGS]...  run one command against FILE and exit
+    ox [FILE]                    open the interactive REPL
+    ox [FILE] COMMAND [ARGS]...  run one command and exit
+
+    FILE is the log. It ends in .ox or contains a slash (./training.txt);
+    any other first word is a command. Without FILE, ox uses the default log,
+    named in ~/.config/ox/config.toml (or $XDG_CONFIG_HOME/ox/config.toml):
+
+    \b
+      log = "~/logs/training.ox"
 
     \b
     Commands:
       <plugin> [ARGS]   run a plugin by name (e.g. volume -m squat);
-                        `ox FILE plugins` lists them, `<plugin> --help`
+                        `ox plugins` lists them, `<plugin> --help`
                         shows one's usage
       query SQL|NAME    run SQL, or a stored query by name
       lint              list parse errors (exit 1 on an error)
       tables [-h]       list tables and views (-h: with columns)
       plugins           list plugins
       add               add a session (prompts on the terminal)
+      edit              open the log in $VISUAL or $EDITOR, at the end
       tui               browse sessions and the summary full-screen
 
     Results print on stdout, everything else on stderr. Exit codes: 0 the
     command ran, 1 it failed, 2 the command line was wrong.
     """
+    first_word = words[0] if words else ""
+    file, words = split_log(ctx, words)
+    command, args = (words[0], words[1:]) if words else (None, ())
     if command is not None and command.lower() == "tui":
         ctx.exit(run_tui(file, args))
+    if command is not None and command.lower() == "edit":
+        ctx.exit(run_edit(file, args))
     if command is not None:
-        ctx.exit(run_once(file, command.lower(), args))
+        code = run_once(file, command.lower(), args)
+        if (
+            code == USAGE
+            and not is_log_argument(first_word)
+            and not known_command(command.lower())
+        ):
+            print_log_hint(command)
+        ctx.exit(code)
 
     try:
         err_console.print(f"[cyan]Loading {file}...[/cyan]")
@@ -727,11 +832,7 @@ def cli(ctx, file, command, args):
                 code = run_command(state, command, args)
                 if command == "add" and code == OK and reload_session(state):
                     session.completer = build_completer(state.log)
-                elif (
-                    command not in REPL_COMMANDS
-                    and command not in PLUGINS
-                    and command != "tui"
-                ):
+                elif not known_command(command):
                     console.print("Type 'help' for available commands")
 
         except KeyboardInterrupt:

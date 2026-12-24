@@ -55,20 +55,27 @@ What's built, what's open and what's next: [`STATUS.md`](STATUS.md).
 
 ## CLI
 
-- **`ox FILE [COMMAND [ARGS]...]`.** With no command, `ox` opens the REPL. With one, it runs that command against
+- **`ox [FILE] [COMMAND [ARGS]...]`.** With no command, `ox` opens the REPL. With one, it runs that command against
   the log, as typed at the `ox>` prompt, and exits. The REPL and the one-shot form share one dispatch, so a command
   behaves the same in both; `help`, `reload`, `exit` and `quit` exist only in the REPL.
 - **Two interfaces in the end: the one-shot CLI and a full-screen TUI.** The TUI is for looking at the log (sessions
-  and the summary); the one-shot CLI runs commands, `add` included. The REPL stays the default for `ox FILE` until
-  the TUI has been used for a while, then it is retired.
-- **`ox FILE tui` opens the TUI.** It exists only in the one-shot form and needs a terminal. It reads the log and
+  and the summary); the one-shot CLI runs commands, `add` included. The REPL stays the default when no command
+  is given until the TUI has been used for a while, then it is retired.
+- **`ox [FILE] tui` opens the TUI.** It exists only in the one-shot form and needs a terminal. It reads the log and
   never writes it: editing goes through `$EDITOR`, and the TUI reloads when the log or an include changes.
 - **The REPL opens on the summary:** the `summary` builtin's panels, printed once after the load lines, as
   configured in the log. `reload` and `add` don't reprint it; `summary` does.
-- **The log is always the first argument.** There is no default log and no user-level config file.
+- **`ox [FILE] edit` opens the log in `$VISUAL` or `$EDITOR`,** at the end. It exists only in the one-shot form and
+  doesn't load the log, so it can open one that fails to load.
+- **The log is the first argument, or the default log when none is named.** The first argument is a log if it ends in
+  `.ox` or contains a path separator; otherwise it is a command. The rule never looks at which files exist.
+- **The default log is the `log` key in `$XDG_CONFIG_HOME/ox/config.toml`,** else `~/.config/ox/config.toml`. It is
+  read only when no log is named, and ox never writes it.
+- **The config file is a pointer, not a second home for settings.** A setting that would still be true if the log moved
+  to another computer goes in the `.ox` file (see "Plugins").
 - **Results go to stdout; everything else to stderr:** errors, warnings, `No results.`, load messages.
 - **Exit codes:** 0 the command ran, 1 it ran and failed (including `lint` finding an error), 2 the command line was
-  wrong (no or missing log, unknown command, bad args).
+  wrong (no or missing log, a config file ox can't use, unknown command, bad args).
 
 ## Non-Goals
 

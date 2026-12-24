@@ -1,7 +1,15 @@
 # Status
 
-**Next:** `retire-repl`: `ox <file>` opens the TUI when there's a terminal, the REPL code goes, SPEC "CLI" updated.
-Start it once the TUI has been used for a while.
+**Next,** in this order (agreed 2026-12-23):
+
+1. `tui-panels`: the TUI rearranged like lazygit (`docs/work/tui-panels.md`, intent).
+2. Log loading in its own module (TODO #31).
+3. `quick-add`: one-line `ox add` and `ox last` (TODO #30).
+4. `retire-repl`: bare `ox` and `ox <file>` open the TUI when there's a terminal, the REPL code goes, SPEC "CLI"
+   updated. Start it once the new TUI has been used for a while.
+
+These build on the `tui` and `default-log` branches, which stay unmerged until `tui-panels` is done, because the
+author doesn't want the first layout on `main`.
 
 Last checkpoint: 3, after repl-summary, 2026-11-25, `acb4910`.
 
@@ -32,8 +40,8 @@ Last checkpoint: 3, after repl-summary, 2026-11-25, `acb4910`.
   in `ox.sql_utils` for user plugins too.
 - **CLI:** REPL that opens on the `summary` panels (configured in the log), with `add`, `plugins`, `query`,
   `tables`, `lint`, `reload`, plugins by name, and context-aware tab completion (movement and session names); the
-  same commands one-shot from the shell, `ox <file> <command> [args...]`, with results on stdout and exit codes
-  (SPEC "CLI").
+  same commands one-shot from the shell, `ox [FILE] <command> [args...]`, with results on stdout and exit codes
+  (SPEC "CLI"). With no file, the default log from `~/.config/ox/config.toml`; `ox edit` opens it in `$EDITOR`.
 - **TUI:** `ox <file> tui`, beside the REPL: a sessions list, the summary panels as home, a session's detail with
   what changed since the last of its name, `e` to open `$VISUAL`/`$EDITOR` at the session, and reload when the log
   or an include changes. Read-only.

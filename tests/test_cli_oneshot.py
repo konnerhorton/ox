@@ -128,7 +128,7 @@ def test_stored_query(log_path):
         (["exit"], "exit works only in the REPL"),
         (["quit"], "quit works only in the REPL"),
         (["add", "now"], "Usage: add"),
-        (["tui", "extra"], "Usage: ox <file> tui"),
+        (["tui", "extra"], "Usage: ox [FILE] tui"),
     ],
 )
 def test_usage_errors(log_path, argv, message):
@@ -307,14 +307,14 @@ def test_tui_typed_at_the_repl(log_path):
 def test_no_arguments():
     result = CliRunner().invoke(cli, [])
     assert result.exit_code == 2
-    assert "Missing argument 'FILE'" in result.stderr
+    assert "No log named, and no config file at " in result.stderr
 
 
 def test_command_without_file(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     result = CliRunner().invoke(cli, ["volume", "-m", "squat"])
     assert result.exit_code == 2
-    assert "'volume' does not exist" in result.stderr
+    assert "No log named, and no config file at " in result.stderr
 
 
 def test_any_file_name_opens(tmp_path):
@@ -329,8 +329,8 @@ def test_any_file_name_opens(tmp_path):
 def test_help_and_version():
     result = CliRunner().invoke(cli, ["--help"])
     assert result.exit_code == 0
-    assert "FILE [COMMAND [ARGS]...]" in result.stdout
-    for command in ("<plugin>", "query", "lint", "tables", "plugins", "add"):
+    assert "[FILE] [COMMAND [ARGS]...]" in result.stdout
+    for command in ("<plugin>", "query", "lint", "tables", "plugins", "add", "edit"):
         assert f"\n    {command} " in result.stdout
     version = CliRunner().invoke(cli, ["--version"])
     assert version.exit_code == 0
