@@ -83,3 +83,112 @@ $ ox lint
 - No block has a blank line inside in the author's log (807 blocks), `examples/` or the docs.
 - A file included twice, not in a circle, also reports `Circular include detected`.
 - Issue columns are characters for some messages and bytes for others.
+
+## Spec
+
+### Changes
+- **SPEC:** a new section "Loading", and in "CLI" what `lint` shows and when the TUI reloads. Text in this commit.
+- **`src/ox/load.py` (new):** reading files, the unclosed-block check, includes, what's left out, repeated names,
+  plugins and the database.
+- **`src/ox/plugins.py`:** loading builds and returns a registry; `run_command` reads it from the context.
+- **`src/ox/cli.py`, `src/ox/tui.py`:** hold a `LoadedLog`. The loading code, the globals' readers and
+  `restore_plugins` go.
+- **`src/ox/data.py`, `src/ox/lint.py`:** `Diagnostic` becomes `Issue`, with a file and the lines left out.
+- **At close:** the docs the intent lists; TODO #28 and #31 deleted.
+
+### Decisions
+Numbered on from the intent's. 🟡 marks a detail not discussed in the intent review.
+
+13. **What a `LoadedLog` holds:** the main file, the parsed log, the database, the plugin registry, every issue, and the
+    paths to watch. It hands out the `PluginContext`, which gains the registry. There is one list of issues, and the
+    parsed log's is the same one.
+14. **Errors and warnings:**
+
+    | Issue | Kind | What's left out |
+    |---|---|---|
+    | Syntax error, or an unclosed block | error | the entry |
+    | A date, time or duration that doesn't exist | error | the entry |
+    | A repeated stored query or movement definition | error | the later one |
+    | An include that's missing, a folder, unreadable or not UTF-8 | error | that file |
+    | An include of a file already loaded 🟡 | warning | nothing: `<path> is already loaded; this include is ignored` |
+    | A plugin file that's missing, raises, or doesn't register exactly one valid plugin | error | that plugin |
+    | A plugin config that doesn't parse | error | that config |
+    | A plugin config repeated, or for an unknown plugin 🟡 | error | that config |
+    | Today's other lint warnings (repeated header, sRPE out of range, list lengths) | warning | nothing |
+
+    - A repeated config was a warning in `lint`. It's an error now because something is left out, which is what makes an
+      issue an error.
+    - A tag repeated within one definition is dropped with no issue.
+    - A user plugin may still replace a builtin, with no issue. When two plugin files register the same name, the first
+      wins and the second is an error. 🟡 Today the second wins.
+    - `summary`'s config warnings aren't issues: the plugin raises them when it runs, and they show where they do now.
+15. **The lines left out** are the entry's own, `(line 3 left out)` or `(lines 41–43 left out)`. An entry with several
+    errors gives an issue for each, with the same lines. Issues about an include or a plugin name no lines.
+16. **An unclosed block:**
+    - "Blank" includes lines of only spaces and tabs. The rule holds for `@session`, `@movement` and `@template`.
+    - The issue is at the block's first line. It says `` `@session` block is missing `@end` ``, or
+      `` Blank line inside a `@session` block `` when an `@end` comes before the next entry.
+    - The lines left out run from the block's first line to the last non-blank one before the next entry, which is a
+      line starting with a date or `@session`, `@movement`, `@template`, `@include` or `@plugin`. Stray lines after the
+      blank one are therefore part of the same issue, not one each.
+17. **Load order** is a file's own entries, then each of its includes in turn, as now. Issues are listed in the same
+    order, by line within a file.
+18. **`lint` prints one line per issue:** `<path>:<line>:<column>: <message>`, with `warning: ` before a warning's
+    message, never wrapped.
+    - 🟡 The column counts characters from 1, as editors do. Today's starts at 0.
+    - With none it prints `No issues found.` Exit codes stay: 1 if any issue is an error, else 0.
+19. **What other commands say,** on stderr, or on the TUI's status line:
+    - `2 errors: parts of the log are left out. Run 'ox <file> lint'.` 🟡 "Parts of the log", not "some entries",
+      because it may be a plugin or an include. The command is written as `log_argument` writes it, as now. In the REPL
+      it is `Run 'lint'.`
+    - With only warnings: `1 warning. Run 'ox <file> lint'.` With both: `2 errors, 1 warning: parts of …`.
+    - The command still runs, and its exit code doesn't change.
+20. **When the main file can't be read,** `load_log` and `parse_file` raise one error type whose message names the path
+    and the reason. One-shot commands and `tui` print it and exit 1; a reload shows it and keeps the old log. Any other
+    exception is a bug in ox, and also leaves the old log as it was.
+21. **The TUI watches** the files read, the includes it couldn't read and the plugin files, and reloads when any of them
+    changes, appears or goes missing. Modules that a plugin file imports aren't watched.
+22. **`add` checks what's typed with the loader's own code,** 🟡 so a line `add` accepts always loads.
+
+### Acceptance criteria
+"Loads" means through `load_log`. Logs are written to `tmp_path`.
+
+1. **No issues, no change:** for `examples/example.ox` and `examples/advanced.ox`, the parsed sessions, notes,
+   weigh-ins, queries and definitions, and every database table's rows, equal those from before this unit. (Checked by
+   hand on the author's log as well; nothing from it is committed.)
+2. **One bad entry:** each case that loses the whole log in Findings now loads, with one error at the right line and
+   every other entry present. A repeated tag gives no issue.
+3. **No guesses:** each row of the Findings table, in a block and as a single line where it can be one, leaves out the
+   whole entry and loads the entries before and after it.
+4. **Unclosed block:** a session with no `@end`, followed by (a) a blank line and a session, (b) a session directly,
+   (c) a single-line entry directly, (d) the end of the file, gives one error whose lines are its own, and everything
+   after it loads. The same holds for `@movement` and `@template`.
+5. **Blank line inside:** a session with a blank line before its last movement gives one error, `Blank line inside …`,
+   covering all of it through `@end`. The next entry loads.
+6. **Circuit:** a session with `squat`, `dip`, `squat` loads three entries in that order.
+7. **Repeated names:** with two queries of one name, `query <name>` runs the first; with two definitions, the first's
+   tags are used. The error names the first's file and line, in one file and across an include.
+8. **Includes:** a missing file, a folder and a file that isn't UTF-8 each give one error at the `@include` line, and
+   the rest loads. A circle, and a file included twice, each give one warning, and its entries load once.
+9. **Issue in an include:** the issue has the include's path and its line there.
+10. **Plugins:** a plugin file that is missing, raises on import, raises in `register()`, has no `register`, or
+    registers two gives one error at its `@plugin` line, nothing on stderr from Python, and the rest loads. So does each
+    config error in decision 14.
+11. **Separate registries:** with two logs loaded, one with a user plugin, the plugin runs in the first's context and is
+    unknown in the second's, whichever loaded last.
+12. **Failed load:** `load_log` on a missing file, a folder and a file that isn't UTF-8 raises the one error type, and
+    the message has the path. After a failed reload, in the REPL and in the TUI, the old log's user plugin still runs.
+13. **`lint` output:** matches decision 18 exactly for an error, a warning and an issue in an include, with `é` earlier
+    on the line and with a path longer than the terminal is wide. Exit codes are 1, 0, and 0 with no issues.
+14. **Other commands:** decision 19's three messages, on stderr, with stdout and the exit code those of the command. The
+    TUI's status line says the same.
+15. **`add`:** on a log ending in a session with no `@end`, the new session is written and loads.
+16. **TUI watching:** creating a missing include, and editing, removing and creating a plugin file, each reload it.
+17. **No globals:** `ox.plugins` has no `PLUGINS`, `USER_PLUGINS` or `LOAD_WARNINGS`, and no test clears or restores a
+    registry.
+18. **Imports:** importing `ox.load` or `ox.tui` imports neither `ox.cli` nor `prompt_toolkit`, and importing `ox.load`
+    doesn't import Textual.
+19. **Docs:** the API reference's first example runs as written.
+20. **LSP:** its tests pass with only the rename.
+21. **No regressions:** other existing tests pass, changed only for imports, the registry, and the messages and rules
+    above. Ruff passes.
