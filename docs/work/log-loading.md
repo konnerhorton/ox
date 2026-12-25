@@ -148,7 +148,10 @@ Numbered on from the intent's. 🟡 marks a detail not discussed in the intent r
     exception is a bug in ox, and also leaves the old log as it was.
 21. **The TUI watches** the files read, the includes it couldn't read and the plugin files, and reloads when any of them
     changes, appears or goes missing. Modules that a plugin file imports aren't watched.
-22. **`add` checks what's typed with the loader's own code,** 🟡 so a line `add` accepts always loads.
+22. **`add` checks what's typed with the function the loader uses to read a file's text,** 🟡 so a line `add` accepts
+    always loads. It takes text and gives entries and issues, running `ox.lint`'s checks inside; it opens no files,
+    loads no plugins and builds no database. It replaces `add.py`'s own copy of that step (`_parse`). The linter alone
+    isn't enough: it passes `2025-02-30`, and `add` needs the parsed session to preview and write.
 
 ### Acceptance criteria
 "Loads" means through `load_log`. Logs are written to `tmp_path`.
