@@ -35,13 +35,17 @@ class LoadedLog:
         file: The main file, as it was given to `load_log`
         log: The parsed log
         db: The in-memory database built from it
-        ctx: What a plugin command runs with
+        ctx: What a plugin command runs with: the log, the database and the plugins
+        user_plugins: The names of the plugins the log's own files registered
+        plugin_warnings: Problems found while loading the plugins, one line each
     """
 
     file: Path
     log: TrainingLog
     db: sqlite3.Connection
     ctx: PluginContext
+    user_plugins: tuple[str, ...] = ()
+    plugin_warnings: tuple[str, ...] = ()
 
     @property
     def issues(self) -> tuple[Issue, ...]:
@@ -120,6 +124,14 @@ def parse_file(path: Path) -> TrainingLog:
 def load_log(path: Path) -> LoadedLog:
     """Parse the log, load its plugins and build its database."""
     log = parse_file(path)
-    log = replace(log, plugin_configs=load_plugins(log))
+    loaded = load_plugins(log.plugin_directives)
+    log = replace(log, plugin_configs=loaded.configs)
     db = create_db(log)
-    return LoadedLog(file=path, log=log, db=db, ctx=PluginContext(db=db, log=log))
+    return LoadedLog(
+        file=path,
+        log=log,
+        db=db,
+        ctx=PluginContext(db=db, log=log, plugins=loaded.plugins),
+        user_plugins=tuple(sorted(loaded.user)),
+        plugin_warnings=tuple(loaded.warnings),
+    )

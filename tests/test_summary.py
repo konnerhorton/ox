@@ -8,7 +8,7 @@ import pytest
 from ox.builtins.summary import DEFAULT_PANELS, startup_enabled, summary_report
 from ox.cli import show_plugin_list
 from ox.load import load_log
-from ox.plugins import PLUGINS, Panel, TableResult
+from ox.plugins import Panel, TableResult, builtin_plugins
 from ox.sql_utils import parse_plugin_args
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
@@ -157,8 +157,11 @@ def test_failing_panels_show_their_errors(tmp_path):
     assert _titles(result) == panels
     errors = [p.error for p in result.panels]
     with pytest.raises(ValueError) as sort_error:
-        PLUGINS["movements"]["fn"](
-            None, **parse_plugin_args(PLUGINS["movements"]["params"], "--sort bogus")
+        builtin_plugins()["movements"]["fn"](
+            None,
+            **parse_plugin_args(
+                builtin_plugins()["movements"]["params"], "--sort bogus"
+            ),
         )
     assert errors[:6] == [
         "unknown plugin: bogus",
@@ -179,9 +182,11 @@ def test_failing_default_panel_shows(tmp_path, monkeypatch):
 
     path = tmp_path / "log.ox"
     path.write_text(SESSIONS)
-    loaded = load_log(path)  # loads the plugins, so patch after
+    loaded = load_log(path)
     db, ctx = loaded.db, loaded.ctx
-    monkeypatch.setitem(PLUGINS, "weighin", {**PLUGINS["weighin"], "fn": broken})
+    monkeypatch.setitem(
+        ctx.plugins, "weighin", {**ctx.plugins["weighin"], "fn": broken}
+    )
     result = summary_report(ctx, today=TODAY)
     db.close()
     assert result.panels[-1] == Panel(
@@ -244,7 +249,7 @@ def test_today_reaches_each_panel():
             if command not in by_title:
                 continue
             name, _, args = command.partition(" ")
-            entry = PLUGINS[name]
+            entry = builtin_plugins()[name]
             kwargs = parse_plugin_args(entry["params"], args)
             if name != "weighin":
                 kwargs["today"] = today
@@ -254,9 +259,8 @@ def test_today_reaches_each_panel():
         db.close()
 
 
-def test_summary_is_listed_by_plugins(tmp_path, capsys):
-    _summary(tmp_path)
-    show_plugin_list()
+def test_summary_is_listed_by_plugins(capsys):
+    show_plugin_list(builtin_plugins())
     assert "summary" in capsys.readouterr().out
 
 

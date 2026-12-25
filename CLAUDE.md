@@ -34,8 +34,6 @@ Status and what's next: `STATUS.md`.
   micro's built-in colorschemes define, checked against the `color-link` lines in the binary
   (`strings /usr/bin/micro | grep '^color-link'`). RE2 takes the first matching alternative, not the longest,
   so put longer alternatives (progressive weights) first.
-- `PLUGINS` is a global registry and some tests clear it: a test that looks up a builtin calls `load_plugins()`
-  first rather than relying on an earlier load.
 - TUI tests (`tests/test_tui.py`) are sync and wrap `App.run_test()` in `asyncio.run` (no async test plugin).
   Textual's headless driver can't suspend, so tests that press `e` replace `OxApp.run_editor` with a fake. On
   `App`, `log` is Textual's logger: the app keeps the `LoadedLog` as `loaded`. Pass `OxApp` a `today`, which it

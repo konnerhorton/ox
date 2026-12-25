@@ -6,6 +6,7 @@ import pytest
 from click.testing import CliRunner
 
 from ox.cli import cli
+from ox.load import load_log
 from tests.repl_driver import drive, run
 
 ENTER, CLEAR, CTRL_D = "\r", "\x15", "\x04"
@@ -68,6 +69,17 @@ def test_repl_survives_a_plugin_error(log_path):
     assert "error: RuntimeError: boom" in out
     assert "training" in out.split("error: RuntimeError: boom")[1]  # `tables` ran
     assert "Goodbye!" in out
+
+
+# docs/work/log-loading.md AC 12
+def test_failed_reload_keeps_the_logs_own_plugin(log_path):
+    from ox.cli import Session, dispatch, reload_session
+
+    state = Session(load_log(log_path))
+    log_path.write_bytes(b"\xff")  # not UTF-8, and no @plugin line
+    assert reload_session(state) is False
+    assert dispatch(state, "echo", "--session x") == 0
+    state.loaded.db.close()
 
 
 # AC 10, REPL half
@@ -288,7 +300,6 @@ def test_tui_needs_a_terminal(log_path):
 
 def test_tui_in_the_repl_dispatch(log_path):
     from ox.cli import Session, dispatch
-    from ox.load import load_log
 
     loaded = load_log(log_path)
     try:

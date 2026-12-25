@@ -12,12 +12,12 @@ from ox.builtins.weighin import (
 )
 from ox.load import load_log
 from ox.data import TrainingLog
-from ox.plugins import PluginContext, PlotResult
+from ox.plugins import PlotResult, PluginContext, builtin_plugins
 
 
 def _ctx(db):
     """Create a PluginContext wrapping a db connection."""
-    return PluginContext(db=db, log=TrainingLog(sessions=()))
+    return PluginContext(db=db, log=TrainingLog(sessions=()), plugins=builtin_plugins())
 
 
 def _run_weighin(db, **kwargs):
@@ -271,16 +271,10 @@ class TestWeighInReportStats:
 
 class TestWeighInPluginRegistration:
     def test_weighin_registered(self):
-        from ox.plugins import load_plugins, PLUGINS
-
-        load_plugins()
-        assert "weighin" in PLUGINS
+        assert "weighin" in builtin_plugins()
 
     def test_weighin_has_expected_params(self):
-        from ox.plugins import load_plugins, PLUGINS
-
-        load_plugins()
-        params = {p["name"] for p in PLUGINS["weighin"]["params"]}
+        params = {p["name"] for p in builtin_plugins()["weighin"]["params"]}
         assert params == {"unit", "output", "window", "since", "until", "latest"}
 
 
@@ -363,11 +357,9 @@ class TestTimeWindow:
     def test_flags_parse(self, weigh_in_multi_scale_db, capsys):
         """AC 10 for weighin: -u is still --unit and -w still --window."""
         from ox.cli import run_plugin
-        from ox.plugins import PLUGINS, load_plugins
         from ox.sql_utils import parse_plugin_args
 
-        load_plugins()
-        params = PLUGINS["weighin"]["params"]
+        params = builtin_plugins()["weighin"]["params"]
         for args in ("-s 8w", "--since 8w"):
             assert parse_plugin_args(params, args)["since"] == "8w"
         parsed = parse_plugin_args(params, "--until 2025-12-31 -u kg -w 7")

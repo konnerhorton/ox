@@ -10,7 +10,7 @@ import pytest
 
 from ox import plot
 from ox.load import load_log
-from ox.plugins import PLUGINS, load_plugins
+from ox.plugins import builtin_plugins
 from ox.sql_utils import (
     SINCE_PARAM,
     UNTIL_PARAM,
@@ -56,9 +56,7 @@ def _ctx(log: str):
 
 def _run(log: str, plugin: str, args: str):
     ctx = _ctx(log)
-    if plugin not in PLUGINS:  # other tests clear the registry
-        load_plugins()
-    entry = PLUGINS[plugin]
+    entry = builtin_plugins()[plugin]
     return entry["fn"](ctx, **parse_plugin_args(entry["params"], args))
 
 
@@ -295,8 +293,7 @@ def test_e1rm_empty_window():
 @pytest.mark.parametrize("plugin", ["volume", "e1rm"])
 def test_flags_parse(plugin):
     """AC 10: -s and --since parse; --until has no short flag; -u is still --unit."""
-    load_plugins()
-    params = PLUGINS[plugin]["params"]
+    params = builtin_plugins()[plugin]["params"]
     for args in ("-m squat -s 8w", "-m squat --since 8w"):
         assert parse_plugin_args(params, args)["since"] == "8w"
     parsed = parse_plugin_args(params, "-m squat --until 2025-12-31 -u kg")
@@ -387,8 +384,7 @@ def test_srpe_flags_parse(capsys):
     """AC 10 for srpe."""
     from ox.cli import run_plugin
 
-    load_plugins()
-    params = PLUGINS["srpe"]["params"]
+    params = builtin_plugins()["srpe"]["params"]
     for args in ("-s 8w", "--since 8w"):
         assert parse_plugin_args(params, args)["since"] == "8w"
     assert parse_plugin_args(params, "--until 2025-12-31")["until"] == "2025-12-31"
@@ -429,7 +425,7 @@ def _user_log(tmp_path: Path, plugin_file: str, code: str):
 
 
 def _run_loaded(ctx, plugin: str, args: str):
-    entry = PLUGINS[plugin]
+    entry = ctx.plugins[plugin]
     return entry["fn"](ctx, **parse_plugin_args(entry["params"], args))
 
 
@@ -507,7 +503,7 @@ def _latest_log(tmp_path, *days: str, extra: str = ""):
 
 
 def _run_oct31(ctx, plugin: str, args: str):
-    entry = PLUGINS[plugin]
+    entry = builtin_plugins()[plugin]
     kwargs = parse_plugin_args(entry["params"], args)
     return entry["fn"](ctx, **kwargs, today=OCT31)
 

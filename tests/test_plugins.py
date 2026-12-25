@@ -9,110 +9,25 @@ import pytest
 from ox.cli import print_load_summary
 from ox.load import load_log
 from ox.plugins import (
-    LOAD_WARNINGS,
-    PLUGINS,
-    USER_PLUGINS,
     CommandOutcome,
+    PluginContext,
     TextResult,
-    _register_descriptors,
-    load_plugins,
+    builtin_plugins,
     read_plugin_config,
     run_command,
 )
 from ox.sql_utils import plugin_usage
 
 
-def _dummy_fn(ctx, movement="x"):
-    return ["col"], [("row",)]
+def test_every_builtin_registers_one():
+    from ox.builtins import e1rm, formats, srpe, volume, weighin, wendler531
 
-
-class TestRegisterDescriptors:
-    """Test descriptor routing and validation."""
-
-    def setup_method(self):
-        PLUGINS.clear()
-
-    def test_registers_plugin(self):
-        _register_descriptors(
-            [
-                {
-                    "name": "test-plugin",
-                    "fn": _dummy_fn,
-                    "description": "A test",
-                    "params": [],
-                }
-            ],
-            "test",
-        )
-        assert "test-plugin" in PLUGINS
-
-    def test_skips_missing_fn(self):
-        _register_descriptors(
-            [{"name": "bad", "description": "no fn"}],
-            "test",
-        )
-        assert PLUGINS == {}
-
-    def test_skips_missing_name(self):
-        _register_descriptors(
-            [{"fn": _dummy_fn}],
-            "test",
-        )
-        assert PLUGINS == {}
-
-    def test_name_collision_overwrites(self):
-        desc = {
-            "name": "dup",
-            "fn": _dummy_fn,
-            "description": "first",
-            "params": [],
-        }
-        _register_descriptors([desc], "first-source")
-        assert PLUGINS["dup"]["description"] == "first"
-
-        desc2 = {**desc, "description": "second"}
-        _register_descriptors([desc2], "second-source")
-        assert PLUGINS["dup"]["description"] == "second"
-
-    def test_refuses_more_than_one(self):
-        LOAD_WARNINGS.clear()
-        name = _register_descriptors(
-            [
-                {"name": "p1", "fn": _dummy_fn, "description": "", "params": []},
-                {"name": "p2", "fn": _dummy_fn, "description": "", "params": []},
-            ],
-            "two.py",
-        )
-        assert name is None
-        assert PLUGINS == {}
-        assert LOAD_WARNINGS == [
-            "two.py registers 2 plugins; a file may register one. Not loaded."
-        ]
-
-    def test_accepts_dict(self):
-        desc = {"name": "one", "fn": _dummy_fn, "description": "", "params": []}
-        assert _register_descriptors(desc, "test") == "one"
-        assert PLUGINS["one"] is desc
-
-    def test_accepts_one_item_list(self):
-        desc = {"name": "one", "fn": _dummy_fn, "description": "", "params": []}
-        assert _register_descriptors([desc], "test") == "one"
-        assert PLUGINS["one"] is desc
-
-    def test_empty_list_registers_nothing(self):
-        LOAD_WARNINGS.clear()
-        assert _register_descriptors([], "test") is None
-        assert PLUGINS == {}
-        assert LOAD_WARNINGS == []
-
-    def test_every_builtin_registers_one(self):
-        from ox.builtins import e1rm, formats, srpe, volume, weighin, wendler531
-
-        for mod in (volume, e1rm, weighin, wendler531, srpe, formats):
-            descs = mod.register()
-            if isinstance(descs, dict):
-                descs = [descs]
-            assert len(descs) == 1, mod.__name__
+    for mod in (volume, e1rm, weighin, wendler531, srpe, formats):
+        descs = mod.register()
+        if isinstance(descs, dict):
+            descs = [descs]
+        assert len(descs) == 1, mod.__name__
+        assert descs[0]["name"] in builtin_plugins()
 
 
 def _plugin_code(name: str) -> str:
@@ -136,33 +51,25 @@ def _load(tmp_path: Path, src: str, files: dict[str, str] | None = None):
     return load_log(log_file)
 
 
-def _load_ctx(*args):
-    return _load(*args).ctx
-
-
-def _load_log(*args):
-    return _load(*args).log
-
-
 class TestLoadFromLogDirectives:
     """Test @plugin directive discovery."""
 
     def test_loads_plugin_from_directive(self, tmp_path):
-        _load(
+        loaded = _load(
             tmp_path,
             '@plugin "my_plugin.py"\n',
             {"my_plugin.py": _plugin_code("from-directive")},
         )
-        assert "from-directive" in PLUGINS
-        assert "from-directive" in USER_PLUGINS
+        assert "from-directive" in loaded.ctx.plugins
+        assert "from-directive" in loaded.user_plugins
 
     def test_one_item_list(self, tmp_path):
         code = textwrap.dedent("""\
             def register():
                 return [{"name": "listed", "fn": print, "description": "", "params": []}]
         """)
-        _load(tmp_path, '@plugin "p.py"\n', {"p.py": code})
-        assert "listed" in PLUGINS
+        loaded = _load(tmp_path, '@plugin "p.py"\n', {"p.py": code})
+        assert "listed" in loaded.ctx.plugins
 
     def test_two_item_list_refused(self, tmp_path):
         code = textwrap.dedent("""\
@@ -170,33 +77,35 @@ class TestLoadFromLogDirectives:
                 d = {"fn": print, "description": "", "params": []}
                 return [{**d, "name": "a"}, {**d, "name": "b"}]
         """)
-        _load(tmp_path, '@plugin "p.py"\n', {"p.py": code})
-        assert "a" not in PLUGINS and "b" not in PLUGINS
+        loaded = _load(tmp_path, '@plugin "p.py"\n', {"p.py": code})
+        assert "a" not in loaded.ctx.plugins and "b" not in loaded.ctx.plugins
         path = (tmp_path / "p.py").resolve()
-        assert LOAD_WARNINGS == [
-            f"{path} registers 2 plugins; a file may register one. Not loaded."
-        ]
+        assert loaded.plugin_warnings == (
+            f"{path} registers 2 plugins; a file may register one. Not loaded.",
+        )
 
     def test_ignores_file_without_register(self, tmp_path):
-        _load(tmp_path, '@plugin "no_register.py"\n', {"no_register.py": "x = 1\n"})
-        assert USER_PLUGINS == set()
+        loaded = _load(
+            tmp_path, '@plugin "no_register.py"\n', {"no_register.py": "x = 1\n"}
+        )
+        assert loaded.user_plugins == ()
 
     def test_handles_register_error(self, tmp_path):
         code = 'def register():\n    raise RuntimeError("boom")\n'
-        _load(tmp_path, '@plugin "bad_plugin.py"\n', {"bad_plugin.py": code})
-        assert USER_PLUGINS == set()
+        loaded = _load(tmp_path, '@plugin "bad_plugin.py"\n', {"bad_plugin.py": code})
+        assert loaded.user_plugins == ()
 
     def test_handles_import_error(self, tmp_path):
         code = "import nonexistent_module_xyz\n"
-        _load(tmp_path, '@plugin "broken.py"\n', {"broken.py": code})
-        assert USER_PLUGINS == set()
+        loaded = _load(tmp_path, '@plugin "broken.py"\n', {"broken.py": code})
+        assert loaded.user_plugins == ()
 
     def test_missing_file(self, tmp_path):
-        _load(tmp_path, '@plugin "does_not_exist.py"\n')
-        assert USER_PLUGINS == set()
+        loaded = _load(tmp_path, '@plugin "does_not_exist.py"\n')
+        assert loaded.user_plugins == ()
 
     def test_path_in_include_resolves_against_its_file(self, tmp_path):
-        _load(
+        loaded = _load(
             tmp_path,
             '@include "sub/inc.ox"\n',
             {
@@ -204,108 +113,113 @@ class TestLoadFromLogDirectives:
                 "sub/plugins/x.py": _plugin_code("x"),
             },
         )
-        assert "x" in USER_PLUGINS
+        assert "x" in loaded.user_plugins
 
 
-class TestLoadPlugins:
-    """Test the top-level load_plugins function."""
+class TestRegistries:
+    """The plugins belong to the loaded log."""
 
-    def test_idempotent(self, tmp_path):
-        log = _load_log(
-            tmp_path, '@plugin "idem.py"\n', {"idem.py": _plugin_code("idem")}
-        )
-        assert "idem" in PLUGINS
-        load_plugins(log)
-        assert "idem" in PLUGINS
+    def test_separate(self, tmp_path):
+        """AC 11: whichever log loads last."""
+        for name in ("a", "b"):
+            (tmp_path / name).mkdir()
+        files = {"mine.py": _plugin_code("mine")}
+        mine = '@plugin "mine.py"\n'
+        before = _load(tmp_path / "a", mine, files).ctx
+        without = _load(tmp_path / "b", "").ctx
+        after = _load(tmp_path / "a", mine, files).ctx
+        for ctx in (before, after):
+            assert run_command(ctx, "mine").stopped is None
+        assert run_command(without, "mine").message == "unknown plugin: mine"
 
-    def test_clears_previous(self, tmp_path):
-        """After removing a plugin file, reload should not keep stale entries."""
-        log = _load_log(
-            tmp_path, '@plugin "gone.py"\n', {"gone.py": _plugin_code("gone")}
-        )
-        assert "gone" in PLUGINS
+    def test_a_deleted_file_goes_with_the_next_load(self, tmp_path):
+        src = '@plugin "gone.py"\n'
+        loaded = _load(tmp_path, src, {"gone.py": _plugin_code("gone")})
+        assert "gone" in loaded.ctx.plugins
         (tmp_path / "gone.py").unlink()
-        load_plugins(log)
-        assert "gone" not in PLUGINS
+        assert "gone" not in _load(tmp_path, src).ctx.plugins
 
-    def test_no_log(self):
-        assert load_plugins() == {}
-        assert "volume" in PLUGINS
+    def test_no_globals(self):
+        """AC 17."""
+        import ox.plugins
+
+        for name in ("PLUGINS", "USER_PLUGINS", "LOAD_WARNINGS"):
+            assert not hasattr(ox.plugins, name)
 
 
 class TestPluginConfig:
     """Configs from @plugin directives reach the plugin through ctx.log."""
 
     def test_config_on_file_line(self, tmp_path):
-        ctx = _load_ctx(
+        loaded = _load(
             tmp_path,
             '@plugin "fixture.py" "{\'a\': [1, 2]}"\n',
             {"fixture.py": _plugin_code("fixture")},
         )
-        assert ctx.log.plugin_config("fixture") == {"a": [1, 2]}
-        assert LOAD_WARNINGS == []
+        assert loaded.ctx.log.plugin_config("fixture") == {"a": [1, 2]}
+        assert loaded.plugin_warnings == ()
 
     def test_config_by_name(self, tmp_path):
-        ctx = _load_ctx(
+        loaded = _load(
             tmp_path,
             '@plugin "fixture.py"\n@plugin "fixture" "{\n  \'a\': [1, 2],  # c\n}"\n',
             {"fixture.py": _plugin_code("fixture")},
         )
-        assert ctx.log.plugin_config("fixture") == {"a": [1, 2]}
+        assert loaded.ctx.log.plugin_config("fixture") == {"a": [1, 2]}
 
     def test_unconfigured_is_none(self, tmp_path):
-        ctx = _load_ctx(
+        loaded = _load(
             tmp_path, '@plugin "fixture.py"\n', {"fixture.py": _plugin_code("fixture")}
         )
-        assert ctx.log.plugin_config("fixture") is None
-        assert ctx.log.plugin_config("volume") is None
+        assert loaded.ctx.log.plugin_config("fixture") is None
+        assert loaded.ctx.log.plugin_config("volume") is None
 
     def test_builtin_by_name(self, tmp_path):
-        ctx = _load_ctx(tmp_path, '@plugin "volume" "{\'x\': 1}"\n')
-        assert ctx.log.plugin_config("volume") == {"x": 1}
+        loaded = _load(tmp_path, '@plugin "volume" "{\'x\': 1}"\n')
+        assert loaded.ctx.log.plugin_config("volume") == {"x": 1}
 
     def test_config_in_include(self, tmp_path):
-        ctx = _load_ctx(
+        loaded = _load(
             tmp_path,
             '@include "sub/inc.ox"\n',
             {"sub/inc.ox": '@plugin "volume" "[1]"\n'},
         )
-        assert ctx.log.plugin_config("volume") == [1]
+        assert loaded.ctx.log.plugin_config("volume") == [1]
 
     def test_first_wins_same_file(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
-        ctx = _load_ctx(tmp_path, '@plugin "volume" "1"\n\n@plugin "volume" "2"\n')
-        assert ctx.log.plugin_config("volume") == 1
-        assert LOAD_WARNINGS == [
+        loaded = _load(tmp_path, '@plugin "volume" "1"\n\n@plugin "volume" "2"\n')
+        assert loaded.ctx.log.plugin_config("volume") == 1
+        assert loaded.plugin_warnings == (
             "log.ox:3: 'volume' is already configured at log.ox:1; "
-            "this config is ignored"
-        ]
+            "this config is ignored",
+        )
 
     def test_first_wins_across_include(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
-        ctx = _load_ctx(
+        loaded = _load(
             tmp_path,
             '@plugin "volume" "1"\n@include "inc.ox"\n',
             {"inc.ox": '@plugin "volume" "2"\n'},
         )
-        assert ctx.log.plugin_config("volume") == 1
-        assert LOAD_WARNINGS == [
+        assert loaded.ctx.log.plugin_config("volume") == 1
+        assert loaded.plugin_warnings == (
             "inc.ox:1: 'volume' is already configured at log.ox:1; "
-            "this config is ignored"
-        ]
+            "this config is ignored",
+        )
 
     def test_first_wins_file_then_name(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
-        ctx = _load_ctx(
+        loaded = _load(
             tmp_path,
             '@plugin "fixture.py" "1"\n@plugin "fixture" "2"\n',
             {"fixture.py": _plugin_code("fixture")},
         )
-        assert ctx.log.plugin_config("fixture") == 1
-        assert LOAD_WARNINGS == [
+        assert loaded.ctx.log.plugin_config("fixture") == 1
+        assert loaded.plugin_warnings == (
             "log.ox:2: 'fixture' is already configured at log.ox:1; "
-            "this config is ignored"
-        ]
+            "this config is ignored",
+        )
 
     @pytest.mark.parametrize(
         "config,reason",
@@ -316,28 +230,30 @@ class TestPluginConfig:
     )
     def test_unparsable(self, tmp_path, monkeypatch, config, reason):
         monkeypatch.chdir(tmp_path)
-        ctx = _load_ctx(
+        loaded = _load(
             tmp_path,
             f'@plugin "volume" "{config}"\n2025-01-10 T pullups: BW 5x10\n',
         )
-        assert ctx.log.plugin_config("volume") is None
-        assert len(LOAD_WARNINGS) == 1
-        assert LOAD_WARNINGS[0].startswith(f"log.ox:1: config for 'volume' {reason}")
-        assert ctx.db.execute("SELECT count(*) FROM sessions").fetchone() == (1,)
+        assert loaded.ctx.log.plugin_config("volume") is None
+        assert len(loaded.plugin_warnings) == 1
+        assert loaded.plugin_warnings[0].startswith(
+            f"log.ox:1: config for 'volume' {reason}"
+        )
+        assert loaded.ctx.db.execute("SELECT count(*) FROM sessions").fetchone() == (1,)
 
     def test_unknown_name(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
-        _load(tmp_path, '@plugin "nope" "{}"\n')
-        assert LOAD_WARNINGS == ["log.ox:1: config for unknown plugin 'nope'"]
+        loaded = _load(tmp_path, '@plugin "nope" "{}"\n')
+        assert loaded.plugin_warnings == ("log.ox:1: config for unknown plugin 'nope'",)
 
     def test_failed_file_with_config_adds_no_warning(self, tmp_path):
-        _load(tmp_path, '@plugin "missing.py" "{}"\n')
-        assert LOAD_WARNINGS == []
+        loaded = _load(tmp_path, '@plugin "missing.py" "{}"\n')
+        assert loaded.plugin_warnings == ()
 
     def test_load_summary_prints_warnings(self, tmp_path, monkeypatch, capsys):
         monkeypatch.chdir(tmp_path)
-        log = _load_log(tmp_path, '@plugin "nope" "{}"\n')
-        print_load_summary(log)
+        loaded = _load(tmp_path, '@plugin "nope" "{}"\n')
+        print_load_summary(loaded)
         out = capsys.readouterr().err
         lines = out.splitlines()
         assert lines.index("log.ox:1: config for unknown plugin 'nope'") > 0
@@ -383,8 +299,8 @@ class TestRunCommand:
 
     USAGE = "echo -t/--text <text> [--count <count>]"
 
-    @pytest.fixture(autouse=True)
-    def plugins(self, monkeypatch):
+    @pytest.fixture
+    def ctx(self):
         def echo(ctx, text, count=1, today=None):
             if text == "value":
                 raise ValueError("bad value")
@@ -402,17 +318,16 @@ class TestRunCommand:
             ],
         }
         plain = {"name": "plain", "fn": lambda ctx: TextResult("hi")}
-        monkeypatch.setitem(PLUGINS, "echo", entry)
-        monkeypatch.setitem(PLUGINS, "plain", plain)
+        return PluginContext(None, None, {"echo": entry, "plain": plain})
 
-    def test_result(self):
-        outcome = run_command(None, "Echo  -t 'a b' --count 2")
+    def test_result(self, ctx):
+        outcome = run_command(ctx, "Echo  -t 'a b' --count 2")
         assert outcome == CommandOutcome(TextResult("a b 2 None"), usage=self.USAGE)
 
-    def test_today_reaches_only_plugins_that_take_it(self):
+    def test_today_reaches_only_plugins_that_take_it(self, ctx):
         today = date(2026, 10, 31)
-        assert run_command(None, "echo -t a", today).result.text == "a 1 2026-10-31"
-        assert run_command(None, "plain", today).result == TextResult("hi")
+        assert run_command(ctx, "echo -t a", today).result.text == "a 1 2026-10-31"
+        assert run_command(ctx, "plain", today).result == TextResult("hi")
 
     @pytest.mark.parametrize(
         "command, stopped, message",
@@ -426,14 +341,14 @@ class TestRunCommand:
             ("echo -t runtime", "failed", "error: RuntimeError: boom"),
         ],
     )
-    def test_stopped(self, command, stopped, message):
-        assert run_command(None, command) == CommandOutcome(
+    def test_stopped(self, ctx, command, stopped, message):
+        assert run_command(ctx, command) == CommandOutcome(
             stopped=stopped, message=message, usage=self.USAGE
         )
 
     @pytest.mark.parametrize("command", ["nope -m x", ""])
-    def test_unknown_plugin(self, command):
-        outcome = run_command(None, command)
+    def test_unknown_plugin(self, ctx, command):
+        outcome = run_command(ctx, command)
         assert outcome.stopped == "usage"
         assert outcome.message.startswith("unknown plugin: ")
         assert outcome.usage is None

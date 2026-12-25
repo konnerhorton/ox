@@ -25,13 +25,7 @@ from ox.config import ConfigError, default_log, is_log_argument, log_argument
 from ox.completion import ReplCompleter, _session_name_index
 from ox.editor import editor_command, last_line, run_editor
 from ox.load import LoadedLog, load_log
-from ox.plugins import (
-    LOAD_WARNINGS,
-    PLUGINS,
-    USER_PLUGINS,
-    PluginContext,
-    run_command,
-)
+from ox.plugins import PluginContext, run_command
 from ox.render import DEFAULT_TABLE_BOX
 from ox.sql_utils import plugin_usage
 
@@ -61,16 +55,16 @@ SHELL_ONLY = ("edit", "tui")
 """Commands that exist only in the one-shot form."""
 
 
-def known_command(command: str) -> bool:
-    """Whether ox or a loaded plugin has the command."""
-    return command in REPL_COMMANDS or command in SHELL_ONLY or command in PLUGINS
+def known_command(command: str, plugins: dict[str, dict]) -> bool:
+    """Whether ox or one of the log's plugins has the command."""
+    return command in REPL_COMMANDS or command in SHELL_ONLY or command in plugins
 
 
-def build_completer(log: TrainingLog) -> ReplCompleter:
+def build_completer(log: TrainingLog, plugins: dict[str, dict]) -> ReplCompleter:
     """Tab completer for the REPL, built from the commands, plugins and log."""
     return ReplCompleter(
-        REPL_COMMANDS + list(PLUGINS),
-        PLUGINS,
+        REPL_COMMANDS + list(plugins),
+        plugins,
         log.movement_index(),
         [q.name for q in log.queries],
         session_names=[
@@ -79,32 +73,33 @@ def build_completer(log: TrainingLog) -> ReplCompleter:
     )
 
 
-def print_load_summary(log: TrainingLog) -> None:
+def print_load_summary(loaded: LoadedLog) -> None:
     """Print the counts, user plugins and warnings after a load."""
+    log = loaded.log
     err_console.print(
         f"[green]✓[/green] Loaded {len(log.completed_sessions)} completed, "
         f"{len(log.planned_sessions)} planned sessions, "
         f"{len(log.weigh_ins)} weigh-in(s)"
     )
-    if USER_PLUGINS:
+    if loaded.user_plugins:
         err_console.print(
-            f"[green]✓[/green] Loaded user plugins: {', '.join(sorted(USER_PLUGINS))}"
+            f"[green]✓[/green] Loaded user plugins: {', '.join(loaded.user_plugins)}"
         )
-    print_load_warnings(log, blank_line=True)
+    print_load_warnings(loaded, blank_line=True)
 
 
 def print_load_warnings(
-    log: TrainingLog, parse_errors: bool = True, blank_line: bool = False
+    loaded: LoadedLog, parse_errors: bool = True, blank_line: bool = False
 ) -> None:
     """Print user plugins that failed to load and, with `parse_errors`, the
     parse-error count, on stderr."""
-    for warning in LOAD_WARNINGS:
+    for warning in loaded.plugin_warnings:
         err_console.print(warning, style="yellow", markup=False)
     if blank_line:
         err_console.print()
-    if parse_errors and log.issues:
+    if parse_errors and loaded.issues:
         err_console.print(
-            f"[yellow]Warning: {len(log.issues)} parse error(s). "
+            f"[yellow]Warning: {len(loaded.issues)} parse error(s). "
             "Run 'lint' for details.[/yellow]\n"
         )
 
@@ -163,13 +158,13 @@ def show_help():
     console.print()
 
 
-def show_plugin_list():
-    """Show available plugins with descriptions and usage."""
-    if not PLUGINS:
+def show_plugin_list(plugins: dict[str, dict]) -> None:
+    """Show the available plugins with descriptions and usage."""
+    if not plugins:
         console.print("[yellow]No plugins installed.[/yellow]\n")
         return
     console.print("\n[bold cyan]Available Plugins:[/bold cyan]")
-    for name, entry in PLUGINS.items():
+    for name, entry in plugins.items():
         usage = plugin_usage(name, entry)
         console.print(f"  [green]{name}[/green] - {entry['description']}")
         console.print(f"    Usage: {usage}")
@@ -326,7 +321,7 @@ def dispatch(state: Session, command: str, args: str) -> int:
     REPL-only `help`, `reload`, `exit` and `quit`.
     """
     if command == "plugins":
-        show_plugin_list()
+        show_plugin_list(state.loaded.ctx.plugins)
         return OK
     if command == "tables":
         show_tables(state.loaded.db, headers="-h" in args.split())
@@ -346,7 +341,7 @@ def dispatch(state: Session, command: str, args: str) -> int:
             soft_wrap=True,
         )
         return USAGE
-    if command in PLUGINS:
+    if command in state.loaded.ctx.plugins:
         return run_plugin(state.loaded.ctx, command, args)
     err_console.print(f"Unknown command: {command}", style="red", markup=False)
     return USAGE
@@ -361,7 +356,7 @@ def reload_session(state: Session) -> bool:
         return False
     state.loaded.db.close()
     state.loaded = loaded
-    print_load_summary(loaded.log)
+    print_load_summary(loaded)
     return True
 
 
@@ -372,7 +367,7 @@ def print_startup_summary(state: Session) -> None:
     with nothing to show opens without a `No panels.` line. A user plugin
     named `summary` runs as typed.
     """
-    entry = PLUGINS.get("summary")
+    entry = state.loaded.ctx.plugins.get("summary")
     if entry is None or not startup_enabled(state.loaded.log):
         return
     if entry["fn"] is not summary_report:
@@ -390,8 +385,17 @@ def has_terminal() -> bool:
     return sys.stdin.isatty() or get_app_session()._input is not None
 
 
-def run_once(file: Path, command: str, args: tuple[str, ...]) -> int:
-    """Load the log quietly, run one command and return its exit code."""
+def run_once(file: Path, word: str, args: tuple[str, ...], hint: bool = False) -> int:
+    """Load the log quietly, run one command and return its exit code.
+
+    Args:
+        file: The log
+        word: The command, as typed
+        args: The command's arguments
+        hint: Whether to say how to open `word` as a log if it's no command
+            but there's a file of that name
+    """
+    command = word.lower()
     if command in REPL_ONLY:
         err_console.print(f"{command} works only in the REPL", style="red")
         return USAGE
@@ -403,10 +407,13 @@ def run_once(file: Path, command: str, args: tuple[str, ...]) -> int:
     except Exception as e:
         err_console.print(f"[red]✗[/red] Error loading file: {e}", style="red")
         return FAILED
-    print_load_warnings(loaded.log, parse_errors=command != "lint")
+    print_load_warnings(loaded, parse_errors=command != "lint")
     arg_string = " ".join(args) if command == "query" else shlex.join(args)
     try:
-        return dispatch(Session(loaded), command, arg_string)
+        code = dispatch(Session(loaded), command, arg_string)
+        if hint and not known_command(command, loaded.ctx.plugins):
+            print_log_hint(word)
+        return code
     finally:
         loaded.db.close()
 
@@ -550,25 +557,19 @@ def cli(ctx, words):
     if command is not None and command.lower() == "edit":
         ctx.exit(run_edit(file, args))
     if command is not None:
-        code = run_once(file, command.lower(), args)
-        if (
-            code == USAGE
-            and not is_log_argument(first_word)
-            and not known_command(command.lower())
-        ):
-            print_log_hint(command)
-        ctx.exit(code)
+        named = is_log_argument(first_word)
+        ctx.exit(run_once(file, command, args, hint=not named))
 
     try:
         err_console.print(f"[cyan]Loading {file}...[/cyan]")
         loaded = load_log(file)
-        print_load_summary(loaded.log)
+        print_load_summary(loaded)
     except Exception as e:
         err_console.print(f"[red]✗[/red] Error loading file: {e}", style="red")
         raise click.Abort()
 
     state = Session(loaded)
-    session = PromptSession(completer=build_completer(loaded.log))
+    session = PromptSession(completer=build_completer(loaded.log, loaded.ctx.plugins))
     print_startup_summary(state)
 
     console.print("Type 'help' for commands, 'exit' to quit\n")
@@ -591,12 +592,16 @@ def cli(ctx, words):
             elif command == "reload":
                 err_console.print(f"[cyan]Reloading {file}...[/cyan]")
                 if reload_session(state):
-                    session.completer = build_completer(state.loaded.log)
+                    session.completer = build_completer(
+                        state.loaded.log, state.loaded.ctx.plugins
+                    )
             else:
                 code = dispatch(state, command, args)
                 if command == "add" and code == OK and reload_session(state):
-                    session.completer = build_completer(state.loaded.log)
-                elif not known_command(command):
+                    session.completer = build_completer(
+                        state.loaded.log, state.loaded.ctx.plugins
+                    )
+                elif not known_command(command, state.loaded.ctx.plugins):
                     console.print("Type 'help' for available commands")
 
         except KeyboardInterrupt:

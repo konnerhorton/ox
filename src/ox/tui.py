@@ -27,7 +27,6 @@ from ox.config import log_argument
 from ox.data import TrainingLog, TrainingSession
 from ox.editor import editor_command
 from ox.load import LoadedLog, load_log
-from ox.plugins import LOAD_WARNINGS, PLUGINS, USER_PLUGINS
 from ox.render import brief_renderable, full_renderable
 from ox.session_view import notes_renderable, session_renderable
 
@@ -294,7 +293,6 @@ class OxApp(App):
         self.today = today
         self.root = loaded.file.resolve().parent
         self.panels: list[PanelPair] = []
-        self.load_warnings = list(LOAD_WARNINGS)
         self.config_warnings: list[str] = []
         self.plot_width = plot_width(80)
         self.selection: int | None = None
@@ -526,18 +524,15 @@ class OxApp(App):
         retried until a file changes again.
         """
         self.load_count += 1
-        registry = dict(PLUGINS), set(USER_PLUGINS), list(LOAD_WARNINGS)
         try:
             loaded = load_log(self.loaded.file)
         except Exception as e:
-            restore_plugins(*registry)  # the panels still run on the old log
             self.mtimes = file_times(self.mtimes)
             self.reload_error = str(e) or type(e).__name__
             self.update_status()
             return
         self.loaded.db.close()
         self.loaded = loaded
-        self.load_warnings = list(LOAD_WARNINGS)
         self.mtimes = file_times(loaded.log.files)
         self.reload_error = None
         self.loaded_at = datetime.now()
@@ -643,7 +638,7 @@ class OxApp(App):
             parts.append(
                 f"{n} parse error(s): run 'ox {log_argument(self.loaded.file)} lint'"
             )
-        if warnings := self.load_warnings + self.config_warnings:
+        if warnings := [*self.loaded.plugin_warnings, *self.config_warnings]:
             more = f" (+{len(warnings) - 1} more)" if len(warnings) > 1 else ""
             parts.append(warnings[0] + more)
         return Text(" · ".join(parts), style="yellow")
@@ -656,17 +651,6 @@ class OxApp(App):
 
     def on_unmount(self) -> None:
         self.loaded.db.close()
-
-
-def restore_plugins(
-    plugins: dict[str, dict], user_plugins: set[str], warnings: list[str]
-) -> None:
-    """Put the plugin registry back as it was before a load that failed."""
-    PLUGINS.clear()
-    PLUGINS.update(plugins)
-    USER_PLUGINS.clear()
-    USER_PLUGINS.update(user_plugins)
-    LOAD_WARNINGS[:] = warnings
 
 
 def file_times(paths) -> dict[Path, int | None]:

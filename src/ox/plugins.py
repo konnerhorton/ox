@@ -23,7 +23,7 @@ import inspect
 import logging
 import shlex
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from types import ModuleType
@@ -36,16 +36,32 @@ from ox.sql_utils import parse_plugin_args, plugin_usage
 
 logger = logging.getLogger(__name__)
 
-PLUGINS: dict[str, dict] = {}
-USER_PLUGINS: set[str] = set()
-# Problems found while loading plugins, shown after the load summary
-LOAD_WARNINGS: list[str] = []
-
 
 @dataclass(frozen=True, slots=True)
 class PluginContext:
+    """What a plugin gets: the log's database, the parsed log, and the plugins
+    loaded with it, by name, which `run_command` looks commands up in."""
+
     db: sqlite3.Connection
     log: TrainingLog
+    plugins: dict[str, dict] = field(default_factory=dict)
+
+
+@dataclass(slots=True)
+class LoadedPlugins:
+    """What `load_plugins` found for one log.
+
+    Attributes:
+        plugins: Each plugin's descriptor, by name, the builtins included
+        user: The names that came from the log's own plugin files
+        configs: Each configured plugin's parsed config, by plugin name
+        warnings: Problems found, one line each
+    """
+
+    plugins: dict[str, dict]
+    user: set[str] = field(default_factory=set)
+    configs: dict[str, object] = field(default_factory=dict)
+    warnings: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,16 +176,16 @@ def run_command(
     stopped it, and the caller decides how to show that.
 
     Args:
-        ctx: Passed to the plugin
+        ctx: Holds the plugins, and is passed to the one that runs
         command: The plugin's name, then its arguments
         today: Passed to a plugin that takes `today`, when given (for tests)
     """
     words = command.split(maxsplit=1)
     name = words[0].lower() if words else ""
     args = words[1] if len(words) > 1 else ""
-    if name not in PLUGINS:
+    if name not in ctx.plugins:
         return CommandOutcome(stopped="usage", message=f"unknown plugin: {name}")
-    entry = {"params": [], **PLUGINS[name]}
+    entry = {"params": [], **ctx.plugins[name]}
     usage = plugin_usage(name, entry)
 
     if _asks_for_help(args):
@@ -211,46 +227,35 @@ def _load_module_from_path(path: Path) -> ModuleType | None:
     return module
 
 
-def _register_descriptors(
-    descriptors: dict | list[dict], source: str, is_user: bool = False
-) -> str | None:
-    """Register the one plugin a file's register() returned.
+def _one_descriptor(
+    descriptors: dict | list[dict], source: str, warnings: list[str]
+) -> dict | None:
+    """The one plugin a file's register() returned, or None if it isn't valid.
 
     Args:
         descriptors: A descriptor dict, or a list holding at most one
         source: Where it came from, for warnings
-        is_user: Whether it came from a user plugin file
-
-    Returns:
-        The registered plugin's name, or None if nothing was registered
+        warnings: Gets a line if there is more than one
     """
     if isinstance(descriptors, dict):
         descriptors = [descriptors]
     if len(descriptors) > 1:
-        LOAD_WARNINGS.append(
+        warnings.append(
             f"{source} registers {len(descriptors)} plugins; a file may register "
             "one. Not loaded."
         )
         return None
     if not descriptors:
         return None
-
     desc = descriptors[0]
-    name = desc.get("name")
-    if not name or "fn" not in desc:
+    if not desc.get("name") or "fn" not in desc:
         logger.warning("Skipping malformed plugin descriptor from %s: %s", source, desc)
         return None
-
-    if name in PLUGINS:
-        logger.warning("Plugin '%s' redefined by %s", name, source)
-    PLUGINS[name] = desc
-    if is_user:
-        USER_PLUGINS.add(name)
-    return name
+    return desc
 
 
-def _load_plugin_file(path: Path) -> str | None:
-    """Load a user plugin file and return the name it registered, if any."""
+def _load_plugin_file(path: Path, warnings: list[str]) -> dict | None:
+    """Load a user plugin file and return the plugin it registers, if any."""
     module = _load_module_from_path(path)
     if module is None or not hasattr(module, "register"):
         return None
@@ -259,7 +264,7 @@ def _load_plugin_file(path: Path) -> str | None:
     except Exception:
         logger.warning("Error calling register() in %s", path, exc_info=True)
         return None
-    return _register_descriptors(descriptors, str(path), is_user=True)
+    return _one_descriptor(descriptors, str(path), warnings)
 
 
 # Nodes that may appear in a literal (ast.literal_eval's rules; `1+2j` is a BinOp)
@@ -321,16 +326,18 @@ def _where(directive: PluginDirective) -> str:
 
 
 def _resolve_configs(
-    directives: tuple[PluginDirective, ...], file_names: dict[int, str | None]
-) -> dict[str, object]:
-    """Read each directive's config; the first config for a name wins.
+    directives: tuple[PluginDirective, ...],
+    file_names: dict[int, str | None],
+    loaded: LoadedPlugins,
+) -> None:
+    """Read each directive's config into `loaded`; the first for a name wins.
 
     Args:
         directives: The log's plugin directives, in load order
         file_names: For each file directive's index, the plugin its file
             registered (None if it registered none)
+        loaded: The plugins, which gets the configs and any warnings
     """
-    configs: dict[str, object] = {}
     first: dict[str, PluginDirective] = {}
     for i, d in enumerate(directives):
         if d.config is None:
@@ -339,24 +346,25 @@ def _resolve_configs(
         if name is None:
             continue  # the file failed to load; its failure already says so
         if name in first:
-            LOAD_WARNINGS.append(
+            loaded.warnings.append(
                 f"{_where(d)}: '{name}' is already configured at "
                 f"{_where(first[name])}; this config is ignored"
             )
             continue
         first[name] = d
         try:
-            configs[name] = read_plugin_config(d.config)
+            loaded.configs[name] = read_plugin_config(d.config)
         except ValueError as e:
-            LOAD_WARNINGS.append(f"{_where(d)}: config for '{name}' doesn't parse: {e}")
+            loaded.warnings.append(
+                f"{_where(d)}: config for '{name}' doesn't parse: {e}"
+            )
     for name, d in first.items():
-        if name not in PLUGINS:
-            LOAD_WARNINGS.append(f"{_where(d)}: config for unknown plugin '{name}'")
-    return configs
+        if name not in loaded.plugins:
+            loaded.warnings.append(f"{_where(d)}: config for unknown plugin '{name}'")
 
 
-def _load_builtins() -> None:
-    """Load plugins that ship with ox."""
+def builtin_plugins() -> dict[str, dict]:
+    """The plugins that ship with ox: each one's descriptor, by name."""
     from ox.builtins import (
         e1rm,
         formats,
@@ -370,7 +378,7 @@ def _load_builtins() -> None:
         wendler531,
     )
 
-    for mod in (
+    modules = (
         volume,
         e1rm,
         weighin,
@@ -381,31 +389,34 @@ def _load_builtins() -> None:
         mix,
         progress,
         summary,
-    ):
-        _register_descriptors(mod.register(), f"builtin:{mod.__name__}")
+    )
+    plugins = {}
+    for module in modules:
+        desc = _one_descriptor(module.register(), module.__name__, [])
+        plugins[desc["name"]] = desc
+    return plugins
 
 
-def load_plugins(log: TrainingLog | None = None) -> dict[str, object]:
-    """Discover and load all plugins, and read the log's plugin configs.
-
-    Loads the builtins, then each `@plugin` file, resolved against the `.ox`
-    file that holds its directive. Problems go to LOAD_WARNINGS.
+def load_plugins(directives: tuple[PluginDirective, ...] = ()) -> LoadedPlugins:
+    """Load the builtins and a log's plugin files, and read its plugin configs.
 
     Args:
-        log: The log whose `@plugin` directives to load and configure
-
-    Returns:
-        Each configured plugin's parsed config, by plugin name
+        directives: The log's `@plugin` directives, in load order. A file is
+            resolved against the `.ox` file that holds its directive
     """
-    PLUGINS.clear()
-    USER_PLUGINS.clear()
-    LOAD_WARNINGS.clear()
-    _load_builtins()
-    if log is None:
-        return {}
-    file_names = {
-        i: _load_plugin_file((d.file.parent / d.target).resolve())
-        for i, d in enumerate(log.plugin_directives)
-        if d.loads_file
-    }
-    return _resolve_configs(log.plugin_directives, file_names)
+    loaded = LoadedPlugins(plugins=builtin_plugins())
+    file_names: dict[int, str | None] = {}
+    for i, d in enumerate(directives):
+        if not d.loads_file:
+            continue
+        path = (d.file.parent / d.target).resolve()
+        desc = _load_plugin_file(path, loaded.warnings)
+        file_names[i] = desc and desc["name"]
+        if desc is None:
+            continue
+        if desc["name"] in loaded.plugins:
+            logger.warning("Plugin '%s' redefined by %s", desc["name"], path)
+        loaded.plugins[desc["name"]] = desc
+        loaded.user.add(desc["name"])
+    _resolve_configs(directives, file_names, loaded)
+    return loaded

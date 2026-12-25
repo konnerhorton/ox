@@ -19,7 +19,6 @@ from rich.text import Text
 from textual import events
 
 from ox.load import load_log
-from ox.plugins import LOAD_WARNINGS, load_plugins
 from ox.tui import (
     OxApp,
     PanelBox,
@@ -85,7 +84,6 @@ ORDER = [
 
 @pytest.fixture
 def tui_log(tmp_path) -> Path:
-    load_plugins()
     (tmp_path / "more.ox").write_text(INCLUDE)
     path = tmp_path / "log.ox"
     path.write_text(LOG)
@@ -884,6 +882,21 @@ def test_failed_reload_keeps_every_panel(full_log, monkeypatch):
     run_app(make_app(full_log), body)
 
 
+# docs/work/log-loading.md AC 12
+def test_failed_reload_keeps_the_logs_own_plugin(full_log):
+    (full_log.parent / "mine.py").write_text(USER_PLUGIN)
+    full_log.write_text('@plugin "mine.py"\n' + full_log.read_text())
+
+    async def body(app, pilot):
+        full_log.write_bytes(b"\xff")  # not UTF-8, and no @plugin line
+        await app.reload()
+        assert status(app).startswith("reload failed: ")
+        await app.rerun_panels()  # as a resize would
+        assert boxes(app) == [("1 mine", "first\nsecond")]
+
+    run_app(make_app(with_panels(full_log, "['mine']")), body)
+
+
 # --- The split main pane ---
 
 
@@ -1098,13 +1111,11 @@ def test_failed_reload_hides_the_warnings(tmp_path, monkeypatch):
 
     async def body(app, pilot):
         def boom(file):
-            LOAD_WARNINGS.append("from the failed load")
             raise OSError("disk on fire")
 
         monkeypatch.setattr(ox.tui, "load_log", boom)
         await app.reload()
         assert status(app).startswith("reload failed: disk on fire")
-        assert "from the failed load" not in LOAD_WARNINGS
 
     run_app(make_app(path), body)
 

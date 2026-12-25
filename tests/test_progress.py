@@ -8,7 +8,7 @@ import pytest
 from ox.builtins.progress import pair_movements
 from ox.cli import run_plugin
 from ox.load import load_log, parse_file
-from ox.plugins import PLUGINS, load_plugins
+from ox.plugins import builtin_plugins
 from ox.sql_utils import parse_plugin_args
 
 TODAY = date(2026, 11, 22)
@@ -127,8 +127,7 @@ def make_ctx(tmp_path, body=FIXTURE):
 
 
 def run(ctx, args=""):
-    load_plugins(ctx.log)
-    entry = PLUGINS["progress"]
+    entry = builtin_plugins()["progress"]
     return entry["fn"](ctx, **parse_plugin_args(entry["params"], args), today=TODAY)
 
 
@@ -241,14 +240,12 @@ def test_srpe_note_not_compared(tmp_path):
 
 # AC 8 (plugin part)
 def test_listed_by_plugins():
-    load_plugins()
-    assert "progress" in PLUGINS
+    assert "progress" in builtin_plugins()
 
 
 def test_parses_full_flag_string():
-    load_plugins()
     args = '--session "upper day" -n 3 -s 6m --until 2026-11-01'
-    assert parse_plugin_args(PLUGINS["progress"]["params"], args) == {
+    assert parse_plugin_args(builtin_plugins()["progress"]["params"], args) == {
         "session": "upper day",
         "limit": 3,
         "since": "6m",
@@ -258,7 +255,6 @@ def test_parses_full_flag_string():
 
 
 def test_bad_window_through_run_plugin(ctx, capsys):
-    load_plugins(ctx.log)
     run_plugin(ctx, "progress", "--since 8x")
     assert "--since: '8x'" in capsys.readouterr().err
 
@@ -267,7 +263,7 @@ def test_bad_window_through_run_plugin(ctx, capsys):
 @pytest.mark.parametrize("name", ["example.ox", "advanced.ox"])
 def test_examples(name):
     ctx = load_log(EXAMPLES / name).ctx
-    result = PLUGINS["progress"]["fn"](ctx)
+    result = builtin_plugins()["progress"]["fn"](ctx)
     assert result.columns == COLUMNS
 
 
