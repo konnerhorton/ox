@@ -178,13 +178,13 @@ def test_load_error(tmp_path):
     path.write_bytes(b'2025-01-03 note "caf\xe9"\n')  # not UTF-8
     result = oneshot(path, "plugins")
     assert result.exit_code == 1
-    assert "Error loading file" in result.stderr
+    assert result.stderr == f"✗ can't read {path}: it isn't UTF-8 text\n"
     assert result.stdout == ""
 
 
 # AC 7
 CLEAN = "2025-01-03 T squat: 185lb 5x5\n"
-WARNINGS_ONLY = CLEAN + '@include "nowhere.ox"\n'
+WARNINGS_ONLY = CLEAN + "2025-01-04 T run: 100m/200m 3x1\n"
 WITH_ERROR = CLEAN + "this is not a log line\n"
 
 
@@ -192,7 +192,7 @@ WITH_ERROR = CLEAN + "this is not a log line\n"
     "text, code, expected",
     [
         (CLEAN, 0, "No parse errors found."),
-        (WARNINGS_ONLY, 0, "warning: Included file not found"),
+        (WARNINGS_ONLY, 0, "warning: distance lists 2 values"),
         (WITH_ERROR, 1, "Line 2, col 0:"),
     ],
 )

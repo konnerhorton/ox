@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from ox.load import LoadError
 from ox.cli import cli
 from tests.repl_driver import run
 
@@ -290,7 +291,7 @@ def test_edit_opens_the_end_of_the_log(log, editor, monkeypatch):
 # AC 14
 def test_edit_doesnt_load_the_log(log, editor, monkeypatch):
     def fail(file):
-        raise RuntimeError("broken")
+        raise LoadError("broken")
 
     monkeypatch.setattr("ox.cli.load_log", fail)
     assert ox("lint").exit_code == 1

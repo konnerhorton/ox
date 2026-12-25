@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from ox.load import LoadedLog, load_log, parse_text
+from ox.load import LoadedLog, LoadError, load_log, parse_text
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 
@@ -207,6 +207,72 @@ def test_repeated_names(load, tmp_path, across):
     ]
     assert loaded.db.execute("SELECT sql FROM queries").fetchall() == [("SELECT 1",)]
     assert loaded.db.execute("SELECT tag FROM movement_tags").fetchall() == [("one",)]
+
+
+def unreadable(tmp_path: Path, name: str, kind: str) -> str:
+    """Make a file that can't be read, and return why."""
+    path = tmp_path / name
+    if kind == "folder":
+        path.mkdir()
+        return "it's a folder"
+    if kind == "not UTF-8":
+        path.write_bytes(b'2025-01-03 note "caf\xe9"\n')
+        return "it isn't UTF-8 text"
+    if kind == "a link to itself":
+        path.symlink_to(path)
+        return "Too many levels of symbolic links"
+    return "no such file"
+
+
+KINDS = ["missing", "folder", "not UTF-8", "a link to itself"]
+
+
+# AC 8
+@pytest.mark.parametrize("kind", KINDS)
+def test_unreadable_include(load, tmp_path, kind):
+    reason = unreadable(tmp_path, "bad.ox", kind)
+    loaded = load(BEFORE + '@include "bad.ox"\n@include "more.ox"\n', more=AFTER)
+    assert errors(loaded) == [(2, None)]
+    (issue,) = loaded.issues
+    assert issue.file == tmp_path / "log.ox"
+    assert issue.message == f"can't read {tmp_path / 'bad.ox'}: {reason}"
+    assert movements(loaded) == ["row", "curl"]
+
+
+def test_a_file_included_twice_loads_once(load, tmp_path):
+    loaded = load('@include "more.ox"\n' * 2, more=AFTER)
+    (issue,) = loaded.issues
+    assert (issue.line, issue.severity, issue.left_out) == (2, "warning", None)
+    more = tmp_path / "more.ox"
+    assert issue.message == f"{more} is already loaded; this include is ignored"
+    assert movements(loaded) == ["curl"]
+
+
+# AC 9, and decision 17's order
+def test_issues_carry_their_file_in_load_order(load, tmp_path):
+    bad = "2025-01-02 T dip: 5lbs 5x5\n"
+    loaded = load(
+        '@include "a.ox"\n@include "gone.ox"\n@include "b.ox"\n' + bad,
+        a="\n" + bad,
+        b="\n\n" + bad,
+    )
+    assert [(i.file.name, i.line) for i in loaded.issues] == [
+        ("log.ox", 2),
+        ("log.ox", 4),
+        ("a.ox", 2),
+        ("b.ox", 3),
+    ]
+    assert loaded.issues[2].file == tmp_path / "a.ox"
+
+
+# AC 12
+@pytest.mark.parametrize("kind", KINDS)
+def test_unreadable_main_file(tmp_path, kind):
+    reason = unreadable(tmp_path, "log.ox", kind)
+    path = tmp_path / "log.ox"
+    with pytest.raises(LoadError) as e:
+        load_log(path)
+    assert str(e.value) == f"can't read {path}: {reason}"
 
 
 # AC 18

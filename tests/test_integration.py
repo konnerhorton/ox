@@ -157,7 +157,7 @@ class TestIncludeDirective:
         assert len(log.sessions) == 3
 
     def test_cycle_detection(self, tmp_path):
-        """Circular includes give an issue, no infinite loop."""
+        """Circular includes give a warning, no infinite loop."""
         a = tmp_path / "a.ox"
         b = tmp_path / "b.ox"
         a.write_text('2025-01-10 T pullups: BW 5x10\n@include "b.ox"\n')
@@ -166,9 +166,9 @@ class TestIncludeDirective:
         log = parse_file(a)
         # Both files' sessions should be present
         assert len(log.sessions) == 2
-        # Should have a circular include issue
-        cycle_issues = [d for d in log.issues if "Circular" in d.message]
-        assert len(cycle_issues) == 1
+        assert [(i.file, i.line, i.severity, i.message) for i in log.issues] == [
+            (b, 2, "warning", f"{a} is already loaded; this include is ignored")
+        ]
 
     def test_self_include(self, tmp_path):
         """Self-include detected and reported."""
@@ -177,8 +177,9 @@ class TestIncludeDirective:
 
         log = parse_file(f)
         assert len(log.sessions) == 1
-        cycle_issues = [d for d in log.issues if "Circular" in d.message]
-        assert len(cycle_issues) == 1
+        assert [i.message for i in log.issues] == [
+            f"{f} is already loaded; this include is ignored"
+        ]
 
     def test_missing_include(self, tmp_path):
         """Missing include file gives an issue, other entries still parse."""
@@ -187,8 +188,10 @@ class TestIncludeDirective:
 
         log = parse_file(main)
         assert len(log.sessions) == 1
-        missing_issues = [d for d in log.issues if "not found" in d.message]
-        assert len(missing_issues) == 1
+        missing = tmp_path / "nonexistent.ox"
+        assert [(i.line, i.severity, i.message) for i in log.issues] == [
+            (2, "error", f"can't read {missing}: no such file")
+        ]
 
     def test_relative_path_resolution(self, tmp_path):
         """Include paths resolve relative to the including file's directory."""

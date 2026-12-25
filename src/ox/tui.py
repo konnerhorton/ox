@@ -26,7 +26,7 @@ from ox.builtins.summary import PanelPair, tui_panels
 from ox.config import log_argument
 from ox.data import TrainingLog, TrainingSession
 from ox.editor import editor_command
-from ox.load import LoadedLog, load_log
+from ox.load import LoadedLog, LoadError, load_log
 from ox.render import brief_renderable, full_renderable
 from ox.session_view import notes_renderable, session_renderable
 
@@ -668,8 +668,10 @@ def run(file: Path) -> int:
     """Load the log and run the TUI on it; return the exit code."""
     try:
         loaded = load_log(file)
-    except Exception as e:
-        err_console.print(f"[red]✗[/red] Error loading file: {e}", style="red")
+    except LoadError as e:
+        err_console.print(
+            f"✗ {e}", style="red", markup=False, highlight=False, soft_wrap=True
+        )
         return 1
     app = OxApp(loaded)
     app.run()

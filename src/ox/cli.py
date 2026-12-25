@@ -24,7 +24,7 @@ from ox.data import TrainingLog
 from ox.config import ConfigError, default_log, is_log_argument, log_argument
 from ox.completion import ReplCompleter, _session_name_index
 from ox.editor import editor_command, last_line, run_editor
-from ox.load import LoadedLog, load_log
+from ox.load import LoadedLog, LoadError, load_log
 from ox.plugins import PluginContext, run_command
 from ox.render import DEFAULT_TABLE_BOX
 from ox.sql_utils import plugin_usage
@@ -348,11 +348,15 @@ def dispatch(state: Session, command: str, args: str) -> int:
 
 
 def reload_session(state: Session) -> bool:
-    """Load the file again into `state`; on an error, keep the old log."""
+    """Load the file again into `state`; on any error, keep the old log."""
     try:
         loaded = load_log(state.loaded.file)
     except Exception as e:
-        err_console.print(f"[red]✗[/red] Error reloading file: {e}\n")
+        # Not only a LoadError: a bug in ox mustn't lose the log on screen
+        reason = str(e) or type(e).__name__
+        _print_message(
+            f"✗ Reload failed: {reason} (keeping the log as it was)\n", "red"
+        )
         return False
     state.loaded.db.close()
     state.loaded = loaded
@@ -404,8 +408,8 @@ def run_once(file: Path, word: str, args: tuple[str, ...], hint: bool = False) -
         return FAILED
     try:
         loaded = load_log(file)
-    except Exception as e:
-        err_console.print(f"[red]✗[/red] Error loading file: {e}", style="red")
+    except LoadError as e:
+        _print_message(f"✗ {e}", "red")
         return FAILED
     print_load_warnings(loaded, parse_errors=command != "lint")
     arg_string = " ".join(args) if command == "query" else shlex.join(args)
@@ -563,10 +567,10 @@ def cli(ctx, words):
     try:
         err_console.print(f"[cyan]Loading {file}...[/cyan]")
         loaded = load_log(file)
-        print_load_summary(loaded)
-    except Exception as e:
-        err_console.print(f"[red]✗[/red] Error loading file: {e}", style="red")
-        raise click.Abort()
+    except LoadError as e:
+        _print_message(f"✗ {e}", "red")
+        ctx.exit(FAILED)
+    print_load_summary(loaded)
 
     state = Session(loaded)
     session = PromptSession(completer=build_completer(loaded.log, loaded.ctx.plugins))

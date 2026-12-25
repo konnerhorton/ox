@@ -4,6 +4,7 @@
 database. `parse_file` stops after the parsing, for scripts that need no more.
 """
 
+import os
 import re
 import sqlite3
 from dataclasses import dataclass, field, replace
@@ -26,6 +27,10 @@ from ox.grammar import LANGUAGE
 from ox.lint import BLOCK_END, BLOCK_START, DATE, collect_issues, plugin_issues
 from ox.parse import process_include_directive, process_node, process_plugin_directive
 from ox.plugins import PluginContext, load_plugins
+
+
+class LoadError(Exception):
+    """The log's main file can't be read. The message names it and says why."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -328,31 +333,70 @@ class _Loading:
         )
 
 
-def _file_warning(message: str) -> Issue:
-    return Issue(
-        line=1, col=0, end_line=1, end_col=0, message=message, severity="warning"
-    )
+def _read_file(path: Path) -> str:
+    """The file's text.
+
+    Raises:
+        LoadError: It can't be read
+    """
+    try:
+        return path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        reason = "no such file"
+    except IsADirectoryError:
+        reason = "it's a folder"
+    except UnicodeDecodeError:
+        reason = "it isn't UTF-8 text"
+    except OSError as e:
+        reason = e.strerror or type(e).__name__
+    raise LoadError(f"can't read {path}: {reason}")
 
 
-def _read(path: Path, visited: set[Path], loading: _Loading) -> None:
-    """Add a file's contents to `loading`, then those of each of its includes."""
-    file = path.resolve()
-    if file in visited:
-        loading.issues.append(_file_warning(f"Circular include detected: {path}"))
-        return
-    visited.add(file)
-    if not file.exists():
-        loading.issues.append(_file_warning(f"Included file not found: {path}"))
-        return
+def _load_file(file: Path, loading: _Loading) -> None:
+    """Add a file's contents to `loading`, then those of each of its includes.
 
-    parsed = parse_text(file.read_text(encoding="utf-8"), file)
+    Args:
+        file: The file's absolute path
+        loading: What the files read before it hold
+
+    Raises:
+        LoadError: The file can't be read. For an include that's an issue instead
+    """
+    parsed = parse_text(_read_file(file), file)
     loading.files.append(file)
     loading.issues.extend(parsed.issues)
     loading.plugin_directives.extend(parsed.plugin_directives)
     for placed in parsed.entries:
         loading.add(placed, file)
     for include in parsed.includes:
-        _read(file.parent / include.path, visited, loading)
+        path = _absolute(file.parent / include.path)
+        if path in loading.files:
+            message = f"{path} is already loaded; this include is ignored"
+            loading.issues.append(_at_line(include.line, file, message, "warning"))
+            continue
+        try:
+            _load_file(path, loading)
+        except LoadError as e:
+            loading.issues.append(_at_line(include.line, file, str(e), "error"))
+
+
+def _at_line(line: int, file: Path, message: str, severity: str) -> Issue:
+    """An issue about what a directive names, at the directive's line."""
+    return Issue(
+        line=line,
+        col=0,
+        end_line=line,
+        end_col=0,
+        message=message,
+        severity=severity,
+        file=file,
+    )
+
+
+def _absolute(path: Path) -> Path:
+    """The absolute path with links followed. `Path.resolve` raises on a link to
+    itself; this leaves that to the reading."""
+    return Path(os.path.realpath(path))
 
 
 def parse_file(path: Path) -> TrainingLog:
@@ -362,9 +406,12 @@ def parse_file(path: Path) -> TrainingLog:
 
     Args:
         path: Path to the log's main file
+
+    Raises:
+        LoadError: The main file can't be read
     """
     loading = _Loading()
-    _read(path, set(), loading)
+    _load_file(_absolute(path), loading)
     return TrainingLog(
         sessions=loading.of_type(TrainingSession),
         notes=loading.of_type(Note),
@@ -378,7 +425,11 @@ def parse_file(path: Path) -> TrainingLog:
 
 
 def load_log(path: Path) -> LoadedLog:
-    """Parse the log, load its plugins and build its database."""
+    """Parse the log, load its plugins and build its database.
+
+    Raises:
+        LoadError: The main file can't be read. Anything else wrong is an issue
+    """
     log = parse_file(path)
     loaded = load_plugins(log.plugin_directives)
     log = replace(log, plugin_configs=loaded.configs)
