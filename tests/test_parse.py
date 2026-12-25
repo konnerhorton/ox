@@ -744,17 +744,6 @@ class TestSrpeParsing:
         session = _parse_session(_session("squat: 155lb 4x5", "srpe: 6 PT30M"))
         assert session.srpe_rating == 6
 
-    def test_old_quoted_form_is_not_recorded(self):
-        """Error recovery salvages a rating from `srpe: "5; PT45M"`; it is dropped."""
-        session = _parse_session(_session('srpe: "5; PT45M"', "squat: 155lb 4x5"))
-        assert session.srpe_rating is None
-        assert session.srpe_duration is None
-        assert [m.name for m in session.movements] == ["squat"]
-
-    def test_fractional_rating_is_not_recorded(self):
-        session = _parse_session(_session("srpe: 5.5 PT45M"))
-        assert session.srpe_rating is None
-
 
 class TestWeighInEntry:
     """Grammar accepts weigh-in forms without producing issues."""

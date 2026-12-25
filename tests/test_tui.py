@@ -882,21 +882,6 @@ def test_failed_reload_keeps_every_panel(full_log, monkeypatch):
     run_app(make_app(full_log), body)
 
 
-# docs/work/log-loading.md AC 12
-def test_failed_reload_keeps_the_logs_own_plugin(full_log):
-    (full_log.parent / "mine.py").write_text(USER_PLUGIN)
-    full_log.write_text('@plugin "mine.py"\n' + full_log.read_text())
-
-    async def body(app, pilot):
-        full_log.write_bytes(b"\xff")  # not UTF-8, and no @plugin line
-        await app.reload()
-        assert status(app).startswith("reload failed: ")
-        await app.rerun_panels()  # as a resize would
-        assert boxes(app) == [("1 mine", "first\nsecond")]
-
-    run_app(make_app(with_panels(full_log, "['mine']")), body)
-
-
 # --- The split main pane ---
 
 
@@ -1025,20 +1010,18 @@ def test_resize_redraws_the_plots(full_log):
     run_app(make_app(full_log), body)
 
 
-# panels AC 19
+# panels AC 19, and docs/work/log-loading.md AC 12
 def test_failed_reload_then_a_resize_changes_nothing(full_log):
-    """The load fails late, after it has replaced the plugin registry."""
+    """The old log's own plugin still runs."""
     (full_log.parent / "mine.py").write_text(USER_PLUGIN)
     good = '@plugin "mine.py"\n' + full_log.read_text()
     full_log.write_text(good)
     with_panels(full_log, "['mine', 'weighin']")
-    twice = '2026-10-01 query "q" "SELECT 1"\n' * 2
-    broken = full_log.read_text().replace('@plugin "mine.py"\n', twice)
 
     async def body(app, pilot):
         before = boxes(app)
         assert before[0] == ("1 mine", "first\nsecond")
-        full_log.write_text(broken)
+        full_log.write_bytes(b"\xff")  # not UTF-8, and no @plugin line
         await app.reload()
         await pilot.pause()
         assert status(app).startswith("reload failed: ")

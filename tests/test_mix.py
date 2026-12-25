@@ -51,7 +51,7 @@ date: 2026-11-20
 name: upper
 srpe: 7 PT60M
 handstand: PT30S
-l-sit: 3x PT10S
+l-sit: 3x1 PT10S
 pullup: BW 3x5
 squat: 60kg 3x5
 @end

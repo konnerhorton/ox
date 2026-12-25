@@ -8,7 +8,7 @@ from click.testing import CliRunner
 
 from ox.cli import cli
 from ox.load import parse_file
-from ox.lint import collect_issues
+from ox.lint import collect_issues, plugin_issues
 from ox.data import Issue
 
 from tree_sitter import Parser
@@ -151,6 +151,10 @@ class TestLintHints:
         d = _only("2025-01-10 note “knee sore”\n")
         assert (d.col, d.end_col) == (16, 27)
 
+    def test_syntax_error_columns_count_characters(self):
+        d = _only('2025-01-10 note "é" x\n')
+        assert (d.message, d.col, d.end_col) == ("Syntax error", 20, 21)
+
     def test_unclosed_quote_does_not_swallow_later_lines(self):
         """A quoted string stops at the end of its line."""
         text = (
@@ -274,23 +278,29 @@ class TestSemanticWarnings:
         assert [d.severity for d in issues] == ["error"]
 
 
+def _only_plugin(text: str) -> Issue:
+    issues = plugin_issues(_parse_tree(text))
+    assert len(issues) == 1, issues
+    return issues[0]
+
+
 class TestPluginIssues:
     """@plugin checks: configs parse, a name has a config, one config per name."""
 
     def test_config_doesnt_parse(self):
-        d = _only('@plugin "volume" "{\'a\': [}"\n')
+        d = _only_plugin('@plugin "volume" "{\'a\': [}"\n')
         assert d.severity == "error"
         assert d.message.startswith("Plugin config doesn't parse: closing parenthesis")
         assert (d.line, d.col, d.end_line, d.end_col) == (1, 17, 1, 27)
 
     def test_multiline_config_span(self):
         text = '# é\n@plugin "é" "{\n  \'a\': x,\n}"\n'
-        d = _only(text)
+        d = _only_plugin(text)
         assert d.message == "Plugin config doesn't parse: 'x' is not a literal (line 2)"
         assert (d.line, d.col, d.end_line, d.end_col) == (2, 12, 4, 2)
 
     def test_name_without_config(self):
-        d = _only('@plugin "mix"\n')
+        d = _only_plugin('@plugin "mix"\n')
         assert d.severity == "error"
         assert d.message == (
             '@plugin "mix" does nothing: add a config, or a .py path to load a file'
@@ -298,7 +308,7 @@ class TestPluginIssues:
         assert (d.line, d.col, d.end_line, d.end_col) == (1, 8, 1, 13)
 
     def test_name_configured_twice(self):
-        d = _only('@plugin "mix" "1"\n\n@plugin "mix" "2"\n')
+        d = _only_plugin('@plugin "mix" "1"\n\n@plugin "mix" "2"\n')
         assert d.severity == "warning"
         assert (
             d.message == "'mix' is already configured on line 1; this config is ignored"
@@ -316,11 +326,11 @@ class TestPluginIssues:
         ],
     )
     def test_silent(self, text):
-        assert collect_issues(_parse_tree(text)) == ()
+        assert plugin_issues(_parse_tree(text)) == []
 
     def test_unclosed_quote_is_a_config_error(self):
         text = '@plugin "mix" "{\'a\': 1}\n2025-01-10 T pullups: BW 5x10 "ok"\n'
-        diags = collect_issues(_parse_tree(text))
+        diags = plugin_issues(_parse_tree(text))
         assert diags[0].line == 1
         assert diags[0].message.startswith("Plugin config doesn't parse")
 

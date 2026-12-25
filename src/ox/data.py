@@ -13,12 +13,30 @@ DATE_FORMAT = "%Y-%m-%d"
 
 @dataclass(frozen=True, slots=True)
 class Issue:
-    line: int  # 1-based line number
-    col: int  # 0-based column
+    """Something wrong in a log: an error when part of the log is left out because
+    of it, a warning when nothing is.
+
+    Attributes:
+        line: 1-based line it starts on
+        col: 0-based column it starts at, in characters
+        end_line: 1-based line it ends on
+        end_col: 0-based column it ends before, in characters
+        message: What's wrong
+        severity: "error" or "warning"
+        file: Absolute path of the file it's in, or None for text that isn't
+            from a file
+        left_out: The first and last line of the entry left out, or None when
+            no entry is
+    """
+
+    line: int
+    col: int
     end_line: int
     end_col: int
     message: str
-    severity: str  # "error" | "warning"
+    severity: str
+    file: Optional[Path] = None
+    left_out: Optional[tuple[int, int]] = None
 
 
 @dataclass(frozen=True, slots=True)

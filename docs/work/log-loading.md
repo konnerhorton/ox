@@ -310,6 +310,21 @@ each step (AC 1). Neither the script's output nor anything else from the author'
   - `SPEC.md` "Loading" and "CLI": check them against what was built. The spec commit already changed them.
   - Claude's memory: the note on loading the author's log from a script names `ox.cli.load_log`.
 
+### Notes from the build
+- All eight steps were built on Opus, at the author's request.
+- **Step 4 checks every entry by itself, not only the blocks.** The text is cut into units by line: a block, an
+  `@plugin` directive, a line starting with a date or `@include`, or a run of lines that belong to nothing. With an
+  error anywhere, each is parsed alone. So one rule gives every issue its lines, and a session missing its `@session`
+  line is one error, not one per line.
+- **An `@plugin` config that reaches another entry is missing its closing quote,** and is left out like an unclosed
+  block. Its config could otherwise run to the next `"` and take in the entries between.
+- **`2025-01-10 T squat:` with nothing after it** passes the grammar and crashed the load. It's an error now, as is a
+  number too large for the database.
+- `lint.py`'s text checks and `plugin_issues` were separated in step 4, not step 6, because the text checks now run on
+  one entry at a time.
+- AC 21 on every line of both example logs, and a sample of the author's: 6,311 damaged versions, no other entry lost.
+  Loading the author's log takes 0.3 s to parse, with or without an error.
+
 ### Verification
 After step 8, run every test file and Ruff, and compare the dumps (AC 1). Then, on a scratch copy of
 `examples/advanced.ox` with an include and a plugin file, make one mistake of each kind in decision 14 and read the

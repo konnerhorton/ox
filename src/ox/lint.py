@@ -353,7 +353,7 @@ def _node_issue(node, lines: list[str], message: str, severity: str):
     )
 
 
-def plugin_issues(root, lines: list[str]) -> list[Issue]:
+def plugin_issues(tree) -> list[Issue]:
     """Check `@plugin` directives: configs parse, names have one, once per name.
 
     Names are checked within this file only: lint sees one file at a time and
@@ -362,6 +362,8 @@ def plugin_issues(root, lines: list[str]) -> list[Issue]:
     """
     from ox.plugins import read_plugin_config
 
+    root = tree.root_node
+    lines = root.text.decode("utf-8").split("\n")
     found = []
     configured: dict[str, int] = {}
     for node in root.children:
@@ -415,7 +417,8 @@ def collect_issues(tree) -> tuple[Issue, ...]:
     Lines with a recognized mistake get one targeted issue each (columns
     in characters); other errors fall back to "Syntax error" / "Missing X".
     Lines that parse but lose or invent data (see `_semantic_warnings`) are
-    reported as warnings.
+    reported as warnings. `@plugin` directives have their own checks, in
+    `plugin_issues`.
     """
     lines = tree.root_node.text.decode("utf-8").split("\n")
     errors, missing = [], []
@@ -466,17 +469,9 @@ def collect_issues(tree) -> tuple[Issue, ...]:
         for row, ((start, end), message) in hints.items()
     ]
     issues.extend(
-        Issue(
-            line=node.start_point[0] + 1,
-            col=node.start_point[1],
-            end_line=node.end_point[0] + 1,
-            end_col=node.end_point[1],
-            message=message,
-            severity="error",
-        )
+        _node_issue(node, lines, message, "error")
         for node, message in generic
         if node.start_point[0] not in hints
     )
     issues.extend(_semantic_warnings(tree.root_node, lines))
-    issues.extend(plugin_issues(tree.root_node, lines))
     return tuple(sorted(issues, key=lambda d: (d.line, d.col)))

@@ -26,13 +26,16 @@ def parse_iso_duration(text: str) -> timedelta:
 
     Raises:
         ValueError: If the string is not a valid PT-form duration, or carries
-            no components at all (bare "PT")
+            no components at all (bare "PT"), or is too long for a timedelta
     """
     m = _ISO_DURATION.match(text.strip())
     if not m or not any(m.groups()):
         raise ValueError(f"Invalid ISO 8601 duration: {text}")
     hours, minutes, seconds = (float(g or 0) for g in m.groups())
-    return timedelta(hours=hours, minutes=minutes, seconds=seconds)
+    try:
+        return timedelta(hours=hours, minutes=minutes, seconds=seconds)
+    except OverflowError:
+        raise ValueError(f"the duration {text} is too long") from None
 
 
 def format_iso_duration(td: timedelta) -> str:

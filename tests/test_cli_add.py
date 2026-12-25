@@ -4,6 +4,7 @@ from datetime import date
 
 import pytest
 
+from ox.load import parse_file
 from tests.repl_driver import drive
 
 ROOT = """\
@@ -53,6 +54,19 @@ def test_add_tab_prefill(log_path):
     assert log_path.read_text() == ROOT + f"\n{today} T squat: 185lb 5x5\n"
     assert f"Added {today} session to" in out
     assert (log_path.parent / "jan.ox").read_text() == JAN
+
+
+# docs/work/log-loading.md AC 15
+def test_add_after_a_session_with_no_end(log_path):
+    unclosed = "2025-01-01 T row: 50kg 5x5\n\n@session\ndate: 2025-01-08\ndip: BW 5x5\n"
+    log_path.write_text(unclosed)
+    answers = [line(), line(), line("squat: 185lb 5x5"), line(), line(), line()]
+    drive(log_path, ["add" + ENTER, *answers, line("y"), "exit" + ENTER])
+    today = date.today().isoformat()
+    assert log_path.read_text() == unclosed + f"\n{today} T squat: 185lb 5x5\n"
+    log = parse_file(log_path)
+    assert [m.name for _, m in log.movements()] == ["row", "squat"]
+    assert [(i.line, i.left_out) for i in log.issues] == [(3, (3, 5))]
 
 
 # repl-add AC 11: cancel inside add, then the REPL keeps going
