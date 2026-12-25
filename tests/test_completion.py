@@ -6,7 +6,8 @@ import pytest
 from prompt_toolkit.completion import CompleteEvent
 from prompt_toolkit.document import Document
 
-from ox.cli import REPL_COMMANDS, build_completer, parse_file
+from ox.cli import REPL_COMMANDS, build_completer
+from ox.load import parse_file
 from ox.add import last_movements, prefill_text
 from ox.data import MovementIndexEntry
 from ox.completion import (
@@ -14,7 +15,7 @@ from ox.completion import (
     ReplCompleter,
     SessionNameCompleter,
 )
-from ox.plugins import PLUGINS, load_plugins
+from ox.plugins import builtin_plugins
 
 FIXTURE = """\
 2025-01-01 T squat: 225lb 5x5
@@ -52,10 +53,9 @@ def log(log_path):
 
 @pytest.fixture
 def completer(log):
-    load_plugins()
     return ReplCompleter(
-        COMMANDS + list(PLUGINS),
-        dict(PLUGINS),
+        COMMANDS + list(builtin_plugins()),
+        builtin_plugins(),
         log.movement_index(),
         [q.name for q in log.queries],
     )
@@ -99,7 +99,7 @@ def test_movement_index_tie_order(tmp_path):
 # AC 2
 def test_first_word(completer):
     assert texts(completer, "vo") == ["volume"]
-    assert set(texts(completer, "")) == set(COMMANDS) | set(PLUGINS)
+    assert set(texts(completer, "")) == set(COMMANDS) | set(builtin_plugins())
 
 
 # AC 3
@@ -198,19 +198,22 @@ def test_case_insensitive(completer):
 
 # AC 10
 def test_reload_picks_up_new_movement(log_path):
-    load_plugins()
-    assert texts(build_completer(parse_file(log_path)), "volume -m kb") == []
+    assert (
+        texts(build_completer(parse_file(log_path), builtin_plugins()), "volume -m kb")
+        == []
+    )
     with log_path.open("a") as f:
         f.write("2025-01-09 T kb-swing: 24kg 5x10\n")
-    assert texts(build_completer(parse_file(log_path)), "volume -m kb") == ["kb-swing"]
+    assert texts(
+        build_completer(parse_file(log_path), builtin_plugins()), "volume -m kb"
+    ) == ["kb-swing"]
 
 
 # AC 11
 def test_build_completer_offers_repl_commands(log):
-    load_plugins()
-    offered = set(texts(build_completer(log), ""))
+    offered = set(texts(build_completer(log, builtin_plugins()), ""))
     assert set(REPL_COMMANDS) <= offered
-    assert set(PLUGINS) <= offered
+    assert set(builtin_plugins()) <= offered
 
 
 # repl-add: movement-line and session-name completion (repl-add spec D4, D6)
@@ -319,8 +322,7 @@ deadlift: 315lb 1x5
 def session_completer(tmp_path):
     path = tmp_path / "s.ox"
     path.write_text(SESSIONS)
-    load_plugins()
-    return build_completer(parse_file(path))
+    return build_completer(parse_file(path), builtin_plugins())
 
 
 def test_session_flag_completes_completed_names(session_completer):

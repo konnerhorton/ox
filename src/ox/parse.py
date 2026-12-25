@@ -1,7 +1,7 @@
 """Parse tree-sitter nodes into training data structures."""
 
 from tree_sitter import Node
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from ox.duration import parse_iso_duration
 from pathlib import Path
 from ox.data import (
@@ -19,21 +19,41 @@ import re
 from pint import Quantity
 from ox.units import ureg
 
+MAX_INTEGER = 2**63 - 1
+"""The largest number the database can hold."""
+
 
 def get_or_last(lst, i):
     """Return the ith element if it exists, else the last element."""
     return lst[min(i, len(lst) - 1)]
 
 
-def get_date(raw_entry: Node) -> datetime.date:
+def _text_to_date(text: str) -> date:
+    """Convert a YYYY-MM-DD string to a date.
+
+    Raises:
+        ValueError: There's no such date, e.g. 2025-02-30
+    """
+    try:
+        return datetime.strptime(text, DATE_FORMAT).date()
+    except ValueError:
+        raise ValueError(f"there is no date {text}") from None
+
+
+def get_date(raw_entry: Node) -> date:
     """Extract and parse date from node."""
-    date_str = raw_entry.child_by_field_name("date").text.decode("utf-8")
-    return datetime.strptime(date_str, DATE_FORMAT).date()
+    return _text_to_date(raw_entry.child_by_field_name("date").text.decode("utf-8"))
 
 
 def get_details(raw_entry) -> dict[str, str]:
-    """Extract details as dict of field names to values."""
+    """Extract details as dict of field names to values.
+
+    Raises:
+        ValueError: There are none, which the grammar allows on a single line
+    """
     details = raw_entry.child_by_field_name("details")
+    if details is None:
+        raise ValueError(f"there is nothing after `{get_item(raw_entry)}:`")
 
     return {
         details.field_name_for_child(i): d.text.decode("utf-8")
@@ -58,15 +78,15 @@ def get_srpe(
 
     Returns:
         Tuple of (rating, duration, note), all None when the block has no
-        well-formed srpe_line.
+        srpe_line.
     """
     line = next((c for c in raw_entry.children if c.type == "srpe_line"), None)
-    # A malformed line can still recover a rating and duration; don't record
-    # values from a line lint rejects.
-    if line is None or line.has_error:
+    if line is None:
         return None, None, None
 
     rating = int(line.child_by_field_name("rating").text.decode("utf-8"))
+    if rating > MAX_INTEGER:
+        raise ValueError(f"{rating} is too large")
     duration = parse_iso_duration(
         line.child_by_field_name("duration").text.decode("utf-8")
     )
@@ -221,6 +241,9 @@ def process_details(details: dict[str, str]) -> tuple[list[TrainingSet], str | N
             s, r = reps_raw.split("x")
             reps = [int(r) for _ in range(int(s))]
 
+    if reps and max(reps) > MAX_INTEGER:
+        raise ValueError(f"{max(reps)} is too large")
+
     weights = process_weights(details["weight"]) if "weight" in details else None
     durations = (
         process_durations(details["duration"]) if "duration" in details else None
@@ -255,7 +278,7 @@ def process_details(details: dict[str, str]) -> tuple[list[TrainingSet], str | N
 
 def process_singleline_completed_session(
     raw_entry: Node,
-) -> tuple[datetime.date, tuple[Movement, ...]]:
+) -> tuple[date, tuple[Movement, ...]]:
     """Process a completed single-line entry.
 
     Returns:
@@ -305,9 +328,7 @@ def process_session_block(raw_entry: Node, file: Path | None = None) -> Training
     Returns:
         TrainingSession
     """
-    date = datetime.strptime(
-        _line_value(raw_entry, "date_line", "date"), DATE_FORMAT
-    ).date()
+    date = _text_to_date(_line_value(raw_entry, "date_line", "date"))
     name = _line_value(raw_entry, "name_line", "name")
     session_format = _line_value(raw_entry, "format_line", "value")
     completed = _line_value(raw_entry, "completed_line", "value") != "false"
@@ -344,15 +365,17 @@ def process_note_entry(node: Node) -> Note:
 
 def process_weigh_in_entry(node: Node) -> WeighIn:
     """Process a weigh_in_entry node."""
-    from datetime import time
-
     entry_date = get_date(node)
     weight_text = node.child_by_field_name("weight").text.decode("utf-8")
     weight = weight_text_to_quantity(weight_text)
     tod_node = node.child_by_field_name("time_of_day")
     time_of_day = None
     if tod_node:
-        time_of_day = time.fromisoformat(tod_node.text.decode("utf-8")[1:])  # strip T
+        text = tod_node.text.decode("utf-8")[1:]  # strip T
+        try:
+            time_of_day = time.fromisoformat(text)
+        except ValueError:
+            raise ValueError(f"there is no time {text}") from None
     scale_node = node.child_by_field_name("scale")
     scale = scale_node.text.decode("utf-8").strip('"') if scale_node else None
     return WeighIn(date=entry_date, weight=weight, time_of_day=time_of_day, scale=scale)
@@ -384,7 +407,8 @@ def process_movement_block(node: Node) -> MovementDefinition:
     tags_raw = metadata.get("tags") or metadata.get("tag")
     tags: tuple[str, ...] = ()
     if tags_raw:
-        tags = tuple(t.strip() for t in tags_raw.split(",") if t.strip())
+        # A tag given twice counts once
+        tags = tuple(dict.fromkeys(t.strip() for t in tags_raw.split(",") if t.strip()))
 
     return MovementDefinition(
         name=name,
@@ -422,11 +446,14 @@ def process_node(
     """Process any node type and return appropriate data structure.
 
     Args:
-        node: Tree-sitter node to process
+        node: Tree-sitter node to process, with no syntax error in it
         file: The file the node was parsed from, recorded on sessions
 
     Returns:
         TrainingSession, Note, StoredQuery, or None
+
+    Raises:
+        ValueError: A value in the node doesn't exist, e.g. the date 2025-02-30
     """
     if node.type == "singleline_entry":
         return process_singleline_entry(node, file)

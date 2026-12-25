@@ -6,10 +6,11 @@ from pathlib import Path
 import pytest
 
 from ox.builtins.formats import formats_report
-from ox.cli import parse_file, run_plugin
+from ox.cli import run_plugin
+from ox.load import parse_file
 from ox.db import create_db
 from ox.formats import check_movement_count, parse_format
-from ox.plugins import PLUGINS, PluginContext, load_plugins
+from ox.plugins import PluginContext, builtin_plugins
 
 
 class TestParseFormat:
@@ -138,7 +139,7 @@ def _ctx(tmp_path, *sessions):
     path = tmp_path / "log.ox"
     path.write_text("\n".join(sessions))
     log = parse_file(path)
-    return PluginContext(db=create_db(log), log=log)
+    return PluginContext(db=create_db(log), log=log, plugins=builtin_plugins())
 
 
 @pytest.fixture
@@ -206,8 +207,7 @@ class TestFormatsPlugin:
             formats_report(mixed_ctx, output="table")
 
     def test_registered_and_runs_in_repl(self, mixed_ctx, capsys):
-        load_plugins()
-        assert "formats" in PLUGINS
+        assert "formats" in builtin_plugins()
         run_plugin(mixed_ctx, "formats", "-o problems")
         out = capsys.readouterr().out
         assert "not quoted" in out
@@ -219,7 +219,7 @@ class TestFormatsPlugin:
             _session("2026-03-01", "emom PT2M"),
             _session("2026-03-02", '"tabata"'),
         )
-        assert ctx.log.diagnostics == ()
+        assert ctx.log.issues == ()
         sessions = sorted(ctx.log.sessions, key=lambda s: s.date)
         assert "format: emom PT2M\n" in sessions[0].to_ox()
         assert 'format: "tabata"\n' in sessions[1].to_ox()

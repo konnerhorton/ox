@@ -15,7 +15,8 @@ ox volume -m squat -s 8w               # the same command on your default log
 
 The log comes first. Leave it out and `ox` uses your [default log](#default-log).
 
-With no command, `ox` opens an interactive REPL. Parse errors are summarized on load — run `lint` for details.
+With no command, `ox` opens an interactive REPL. If something is wrong in the log, a line says how many
+[issues](#lint) there are; run `lint` to see them.
 Then it prints the summary: a few panels side by side (load, recent sessions, movements, training mix, weigh-ins)
 showing where your training stands. Choose the panels, or turn it off, in your log; see
 [`summary`](plugins.md#summary).
@@ -26,9 +27,11 @@ command below works this way except `reload`, `help` and `exit`. The shell does 
 `add` still prompts, so it needs a terminal.
 
 - **Output:** the result (a table, text, a plot, a list) goes to stdout; errors, warnings, `No results.` and
-  load messages go to stderr. Colors are dropped when stdout isn't a terminal.
+  load messages go to stderr. So does a line counting the log's issues, if it has any:
+  `2 errors: parts of the log are left out. Run 'ox training.ox lint'.` The command still runs. Colors are dropped
+  when stdout isn't a terminal.
 - **Exit codes:** `0` the command ran (including `No results.`, and `lint` finding only warnings); `1` it ran and
-  failed (the log didn't load, an SQL error, a plugin error, `lint` found an error, `add` was cancelled); `2` the
+  failed (the log couldn't be read, an SQL error, a plugin error, `lint` found an error, `add` was cancelled); `2` the
   command line was wrong (no log or a missing one, a config file `ox` can't use, unknown command or stored query, bad
   plugin args).
 
@@ -166,16 +169,35 @@ ox> tables -h
 
 ### `lint`
 
-Show parse errors in the log file. Common mistakes are named, with the fix:
+List what's wrong in the log and the files it includes, one issue on a line: the file, line and column, what's wrong,
+and the lines left out because of it.
 
 ```
-ox> lint
-Line 12, col 31: Unknown unit `lbs`: use `lb`
-Line 40, col 6: Curly quote: use a straight double quote (")
-Line 57, col 0: sRPE line is `srpe: <whole-number rating> <duration> ["note"]`, e.g. `srpe: 5 PT45M`
+$ ox lint
+/home/me/logs/training.ox:12:32: Unknown unit `lbs`: use `lb` (line 12 left out)
+/home/me/logs/training.ox:41:1: `@session` block is missing `@end` (lines 41–43 left out)
+/home/me/logs/training.ox:57:19: warning: distance lists 2 values for 3 sets; the last repeats
+/home/me/logs/movements.ox:9:1: movement 'squat' is already defined at /home/me/logs/movements.ox:2 (lines 9–12 left out)
 ```
 
-Anything else is reported as `Syntax error`. The LSP shows the same messages in your editor.
+With none it prints `No issues found.`
+
+- **An error means part of the log is left out;** the rest loads. `ox` never guesses at what an entry with a mistake
+  was meant to say, so a mistake in a `@session` block leaves out the whole session until you fix it.
+- **A warning means nothing is left out,** but a line may not say what you meant.
+
+These are errors:
+
+- A syntax error. Common mistakes are named, with the fix; anything else is `Syntax error`.
+- A block with no `@end`, or with a blank line inside. A block has to reach its `@end` before a blank line, another
+  block or a line starting with a date.
+- A date, time or duration that doesn't exist, such as `2025-02-30`.
+- A stored query or `@movement` block whose name is already taken. The first one counts: a file's own, then each
+  include's in turn.
+- An `@include` that can't be read, and a plugin file or config that doesn't load (see
+  [Plugins](plugins.md#loading-plugins)).
+
+`lint` exits 1 if there's an error, and 0 with only warnings.
 
 ### `edit`
 
@@ -185,7 +207,7 @@ ox training.ox edit
 ```
 
 Open the log in `$VISUAL`, or else `$EDITOR`, at its last line. The log isn't loaded first, so `edit` also opens one
-that fails to load. The line is passed as `+<line>`; see [`tui`](#tui) for the editors that take it. It exits 1 if
+that can't be read as one. The line is passed as `+<line>`; see [`tui`](#tui) for the editors that take it. It exits 1 if
 neither variable is set, or if the editor can't start or fails. `edit` works only from the shell, not at the `ox>`
 prompt.
 
@@ -226,10 +248,11 @@ nvim, nano, micro, emacs and kak open at the session's line. Editors that take t
 `-g file:line`) open the file at the top. With neither variable set, `e` asks you to set one. When the editor exits,
 the TUI reloads.
 
-It also reloads within a second when the log or a file it includes changes, so an edit in another window or an
-`ox training.ox add` in another terminal shows up without a key. If a reload fails, the last good log stays on
-screen and the line above the footer says why. A newly created include isn't noticed until the log itself changes.
-That line also counts the log's parse errors, and shows the first problem with a plugin's or the summary's config.
+It also reloads within a second when the log, a file it includes or a plugin file changes, or when a missing one
+appears, so an edit in another window or an `ox training.ox add` in another terminal shows up without a key. (A file
+that a plugin imports isn't watched.) If the log can't be read, the last good one stays on screen and the line above
+the footer says why. That line also counts the log's [issues](#lint), and shows the first problem with the summary's
+config.
 
 `tui` needs a terminal and takes no arguments. It works only from the shell, not at the `ox>` prompt.
 

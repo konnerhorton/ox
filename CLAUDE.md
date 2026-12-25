@@ -34,11 +34,9 @@ Status and what's next: `STATUS.md`.
   micro's built-in colorschemes define, checked against the `color-link` lines in the binary
   (`strings /usr/bin/micro | grep '^color-link'`). RE2 takes the first matching alternative, not the longest,
   so put longer alternatives (progressive weights) first.
-- `PLUGINS` is a global registry and some tests clear it: a test that looks up a builtin calls `load_plugins()`
-  first rather than relying on an earlier load.
 - TUI tests (`tests/test_tui.py`) are sync and wrap `App.run_test()` in `asyncio.run` (no async test plugin).
   Textual's headless driver can't suspend, so tests that press `e` replace `OxApp.run_editor` with a fake. On
-  `App`, `log` is Textual's logger: the app keeps the training log as `ox_log`. Pass `OxApp` a `today`, which it
+  `App`, `log` is Textual's logger: the app keeps the `LoadedLog` as `loaded`. Pass `OxApp` a `today`, which it
   hands to the panels' plugins, or their windows count from the real date.
 - Tests never read the real `~/.config/ox/config.toml`: an autouse fixture in `tests/conftest.py` points
   `XDG_CONFIG_HOME` at an empty folder. A script outside pytest that runs `ox` with no file does read it.
@@ -61,6 +59,7 @@ Where the layout isn't obvious from the file names:
 ```
 src/ox/
   parse.py      - Tree-sitter node → data structures (the core parser)
+  load.py       - A path → LoadedLog: units of text, includes, what's left out, plugins, the database
   sql_utils.py  - Helpers for plugins: parse_plugin_args, plugin_usage, weight_sql_expr, time_bin_expr,
                   time_window (--since/--until/--latest)
   plot.py       - Thin facade over plotext (scatter, multi_line, bar); returns PlotResult lines

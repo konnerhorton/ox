@@ -6,8 +6,9 @@ from pathlib import Path
 import pytest
 
 from ox.builtins.mix import whole_shares
-from ox.cli import load_log, run_plugin
-from ox.plugins import PLUGINS, load_plugins
+from ox.cli import run_plugin
+from ox.load import load_log
+from ox.plugins import builtin_plugins
 from ox.sql_utils import parse_plugin_args
 
 TODAY = date(2026, 11, 22)
@@ -50,7 +51,7 @@ date: 2026-11-20
 name: upper
 srpe: 7 PT60M
 handstand: PT30S
-l-sit: 3x PT10S
+l-sit: 3x1 PT10S
 pullup: BW 3x5
 squat: 60kg 3x5
 @end
@@ -110,13 +111,12 @@ def make_ctx(tmp_path, config=CONFIG, body=FIXTURE):
     text = body if config is None else f'@plugin "mix" "{config}"\n\n' + body
     path = tmp_path / "log.ox"
     path.write_text(text)
-    _, _, ctx = load_log(path)
+    ctx = load_log(path).ctx
     return ctx
 
 
 def run(ctx, args=""):
-    load_plugins(ctx.log)
-    entry = PLUGINS["mix"]
+    entry = builtin_plugins()["mix"]
     return entry["fn"](ctx, **parse_plugin_args(entry["params"], args), today=TODAY)
 
 
@@ -283,13 +283,11 @@ c: 1x5
 
 # AC 7
 def test_listed_by_plugins():
-    load_plugins()
-    assert "mix" in PLUGINS
+    assert "mix" in builtin_plugins()
 
 
 def test_parses_flags():
-    load_plugins()
-    params = PLUGINS["mix"]["params"]
+    params = builtin_plugins()["mix"]["params"]
     assert parse_plugin_args(params, "-s 4w --until 2026-11-01") == {
         "since": "4w",
         "until": "2026-11-01",
@@ -306,7 +304,6 @@ def test_parses_flags():
 
 def test_bad_window_through_run_plugin(tmp_path, capsys):
     ctx = make_ctx(tmp_path)
-    load_plugins(ctx.log)
     run_plugin(ctx, "mix", "--since 8x")
     assert "--since: '8x'" in capsys.readouterr().err
 
@@ -314,8 +311,8 @@ def test_bad_window_through_run_plugin(tmp_path, capsys):
 # AC 9
 @pytest.mark.parametrize("name", ["example.ox", "advanced.ox"])
 def test_examples(name):
-    _, _, ctx = load_log(EXAMPLES / name)
-    result = PLUGINS["mix"]["fn"](ctx)
+    ctx = load_log(EXAMPLES / name).ctx
+    result = builtin_plugins()["mix"]["fn"](ctx)
     assert result.rows == []
     assert result.warnings == (NO_CONFIG,)
 
@@ -459,5 +456,5 @@ def test_brief_of_old_data(tmp_path):
     ctx = _loads(tmp_path, ("a", 60), ("b", 40))
     kwargs = {"latest": "8w", "today": date(2027, 6, 1)}
     for output in ("table", "waffle"):
-        result = PLUGINS["mix"]["fn"](ctx, output=output, **kwargs)
+        result = builtin_plugins()["mix"]["fn"](ctx, output=output, **kwargs)
         assert result.brief == ("a 60%, b 40%", "none in last 8 weeks")

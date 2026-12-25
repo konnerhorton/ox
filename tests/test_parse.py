@@ -292,14 +292,14 @@ class TestProcessDetails:
 
 
 def _parse_str(content: str):
-    """Parse a raw .ox string and return (tree, syntax-error diagnostics)."""
+    """Parse a raw .ox string and return (tree, syntax-error issues)."""
     from tree_sitter import Parser
     from ox.grammar import LANGUAGE
-    from ox.lint import collect_diagnostics
+    from ox.lint import collect_issues
 
     parser = Parser(LANGUAGE)
     tree = parser.parse(bytes(content, encoding="utf-8"))
-    return tree, tuple(d for d in collect_diagnostics(tree) if d.severity == "error")
+    return tree, tuple(d for d in collect_issues(tree) if d.severity == "error")
 
 
 class TestDurationToken:
@@ -508,7 +508,7 @@ def _parse_session(content: str):
     """Parse a .ox string and return its first TrainingSession."""
     import tempfile
     from pathlib import Path as _Path
-    from ox.cli import parse_file
+    from ox.load import parse_file
 
     f = _Path(tempfile.mktemp(suffix=".ox"))
     f.write_text(content)
@@ -744,20 +744,9 @@ class TestSrpeParsing:
         session = _parse_session(_session("squat: 155lb 4x5", "srpe: 6 PT30M"))
         assert session.srpe_rating == 6
 
-    def test_old_quoted_form_is_not_recorded(self):
-        """Error recovery salvages a rating from `srpe: "5; PT45M"`; it is dropped."""
-        session = _parse_session(_session('srpe: "5; PT45M"', "squat: 155lb 4x5"))
-        assert session.srpe_rating is None
-        assert session.srpe_duration is None
-        assert [m.name for m in session.movements] == ["squat"]
-
-    def test_fractional_rating_is_not_recorded(self):
-        session = _parse_session(_session("srpe: 5.5 PT45M"))
-        assert session.srpe_rating is None
-
 
 class TestWeighInEntry:
-    """Grammar accepts weigh-in forms without producing diagnostics."""
+    """Grammar accepts weigh-in forms without producing issues."""
 
     @pytest.mark.parametrize(
         "line",
@@ -775,7 +764,7 @@ class TestWeighInEntry:
 
 
 class TestBlockDirectives:
-    """Grammar accepts top-level @-directives without diagnostics.
+    """Grammar accepts top-level @-directives without issues.
 
     These aren't yet promoted to data structures, but the grammar must not reject them.
     """
@@ -809,7 +798,7 @@ class TestMovementDefinitionParsing:
     """Test that @movement blocks are parsed into MovementDefinition objects."""
 
     def _parse_log(self, tmp_path, src):
-        from ox.cli import parse_file
+        from ox.load import parse_file
 
         p = tmp_path / "log.ox"
         p.write_text(src)
@@ -853,21 +842,21 @@ class TestQueryEntryParsing:
     """Test that query_entry nodes are parsed into StoredQuery objects."""
 
     def test_stored_query_name(self, log_with_query_file):
-        from ox.cli import parse_file
+        from ox.load import parse_file
 
         log = parse_file(log_with_query_file)
         assert len(log.queries) == 1
         assert log.queries[0].name == "max-pullups"
 
     def test_stored_query_sql(self, log_with_query_file):
-        from ox.cli import parse_file
+        from ox.load import parse_file
 
         log = parse_file(log_with_query_file)
         assert "pullups" in log.queries[0].sql
 
     def test_stored_query_date(self, log_with_query_file):
         from datetime import date
-        from ox.cli import parse_file
+        from ox.load import parse_file
 
         log = parse_file(log_with_query_file)
         assert log.queries[0].date == date(2025, 1, 15)
@@ -891,7 +880,7 @@ class TestPluginDirective:
     )
 
     def _parse(self, tmp_path, src):
-        from ox.cli import parse_file
+        from ox.load import parse_file
 
         p = tmp_path / "log.ox"
         p.write_text(src)
@@ -918,7 +907,7 @@ class TestPluginDirective:
 
     def test_entry_after_multiline_config(self, tmp_path):
         log = self._parse(tmp_path, self.SRC)
-        assert log.diagnostics == ()
+        assert log.issues == ()
         assert [s.movements[0].name for s in log.sessions] == ["pullups"]
 
     def test_included_file(self, tmp_path):
@@ -938,7 +927,7 @@ class TestSessionSourceLocation:
     """Sessions carry the file and 1-based line they were parsed from (tui AC 14)."""
 
     def test_block_and_singleline(self, tmp_path):
-        from ox.cli import parse_file
+        from ox.load import parse_file
 
         p = tmp_path / "log.ox"
         p.write_text(

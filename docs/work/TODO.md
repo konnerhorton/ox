@@ -100,10 +100,6 @@ living doc and delete it here.
   kak take; VS Code (`-g file:line`) and others open the file at the top. A table of forms keyed on the editor's
   name would fix it. Trigger: someone uses an editor that doesn't take `+N`.
 
-- [ ] **#28 The TUI watching an include that's missing.** It polls only the files it read, so creating a missing
-  include shows up only after the log itself changes or `e` reloads. Watching the missing paths too would fix it.
-  Trigger: it trips someone up.
-
 - [ ] **#29 What the summary's `'enabled': False` means once the REPL is gone.** It says only whether the REPL
   prints the summary at startup; the TUI ignores it and always shows the panels. Trigger: `retire-repl`.
 
@@ -111,20 +107,7 @@ living doc and delete it here.
   topydo (2026-12-23): `ox add "squat: 135lb 5x5"` appends a single-line entry dated today, `ox add yesterday "..."`
   another day, and `ox last 5` shows the most recent sessions. `ox add` alone keeps its prompts. To settle: which date
   words it takes, how it tells a date from a line, and whether it previews before writing. `add.py` already checks a
-  line with the parser before writing. Overlaps #24 (`add` from flags). Trigger: after `tui-panels` and #31.
-
-- [ ] **#31 Give loading a log its own module.** Loading lives in `cli.py` (`load_log`, `parse_file`, two private
-  functions returning 8-tuples) and fills the globals `PLUGINS`, `USER_PLUGINS` and `LOAD_WARNINGS`. Wanted: a path in;
-  a complete loaded log with every problem out, or an error and nothing changed. Checked 2026-12-23:
-  - A load that fails after the plugins load (two stored queries with one name) leaves the registry changed. A user
-    plugin is lost only if the same edit removed its `@plugin` line. The TUI works around it by putting the registry
-    back (`restore_plugins` in `tui.py`), which this can drop.
-  - An error in an included file is reported with its line but no file name (`Diagnostic` has no file field).
-  - Importing `ox.tui` imports `prompt_toolkit`, through `ox.cli`.
-  - `docs/api-reference.md` publishes `from ox.cli import parse_file`, so that import must keep working or be changed
-    on purpose. Most test files import from `ox.cli` too.
-
-  Trigger: after `tui-panels`, before `retire-repl`.
+  line with the parser before writing. Overlaps #24 (`add` from flags). Trigger: next, now that `log-loading` is done.
 
 - [ ] **#32 `/` to filter the TUI's sessions list** by session or movement name. The author's list is over 1,200 lines
   long. Trigger: `tui-panels` is done and finding an old session is still slow.
@@ -139,3 +122,16 @@ living doc and delete it here.
   the registry on first use, define only the units ox needs, or try `pint`'s on-disk cache (`cache_folder`). Any command
   that loads a log with weights needs the registry, so building it later only helps those that don't. Trigger: one-shot
   commands feel slow, or `quick-add` (#30) makes them frequent.
+
+- [ ] **#35 `volume` counts planned sessions.** With 100 lb x 1 done and 200 lb x 1 planned (`completed: false`),
+  `volume -m squat` reports 300 lb over 2 reps (checked 2026-12-24). `wendler531` writes planned sessions, so adding a
+  cycle to the log inflates its volume. `e1rm`, `srpe`, `mix`, `movements` and `progress` leave them out, each with its
+  own check; `volume` has none. Fix `volume`, and consider one place for the rule, so that a new plugin gets it without
+  asking. `STATUS.md` "Open" is out of date here: it says only `srpe` treats planned sessions specially. Trigger: none
+  needed, it's a bug.
+
+- [ ] **#36 `volume` is wrong for weights not in kg or lb.** 1000 g x 1 shows as 1000 lb, where `e1rm` shows 2.2 lb
+  (checked 2026-12-24). The grammar takes `g`, `oz`, `stone`, `t`, `grain`, `ct` and more, but `weight_sql_expr` in
+  `ox.sql_utils` converts only `kilogram` and `pound` (`_DB_UNITS`) and passes other numbers through unchanged. User
+  plugins that call it are wrong the same way. Cover every unit the grammar takes, and fail on one it doesn't know.
+  Trigger: none needed, it's a bug, though the author's log may only use kg and lb.

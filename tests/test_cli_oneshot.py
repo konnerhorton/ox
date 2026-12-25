@@ -6,6 +6,7 @@ import pytest
 from click.testing import CliRunner
 
 from ox.cli import cli
+from ox.load import load_log
 from tests.repl_driver import drive, run
 
 ENTER, CLEAR, CTRL_D = "\r", "\x15", "\x04"
@@ -68,6 +69,17 @@ def test_repl_survives_a_plugin_error(log_path):
     assert "error: RuntimeError: boom" in out
     assert "training" in out.split("error: RuntimeError: boom")[1]  # `tables` ran
     assert "Goodbye!" in out
+
+
+# docs/work/log-loading.md AC 12
+def test_failed_reload_keeps_the_logs_own_plugin(log_path):
+    from ox.cli import Session, dispatch, reload_session
+
+    state = Session(load_log(log_path))
+    log_path.write_bytes(b"\xff")  # not UTF-8, and no @plugin line
+    assert reload_session(state) is False
+    assert dispatch(state, "echo", "--session x") == 0
+    state.loaded.db.close()
 
 
 # AC 10, REPL half
@@ -166,31 +178,88 @@ def test_load_error(tmp_path):
     path.write_bytes(b'2025-01-03 note "caf\xe9"\n')  # not UTF-8
     result = oneshot(path, "plugins")
     assert result.exit_code == 1
-    assert "Error loading file" in result.stderr
+    assert result.stderr == f"✗ can't read {path}: it isn't UTF-8 text\n"
     assert result.stdout == ""
 
 
-# AC 7
+# AC 7, and docs/work/log-loading.md AC 13 and 14
 CLEAN = "2025-01-03 T squat: 185lb 5x5\n"
-WARNINGS_ONLY = CLEAN + '@include "nowhere.ox"\n'
-WITH_ERROR = CLEAN + "this is not a log line\n"
+A_WARNING = '2025-01-04 T rün: 100m/200m 3x1 "é"\n'
+AN_ERROR = '2025-01-05 note "é" x\n'
+LISTS = "warning: distance lists 2 values for 3 sets; the last repeats"
+
+
+def write_log(tmp_path, text: str, include: str = ""):
+    """A log in a folder whose path is longer than any terminal line in the tests."""
+    folder = tmp_path / ("long" * 30)
+    folder.mkdir()
+    (folder / "inc.ox").write_text(include)
+    path = folder / "log.ox"
+    path.write_text(text)
+    return path
+
+
+def test_lint_without_issues(tmp_path):
+    result = oneshot(write_log(tmp_path, CLEAN), "lint")
+    assert (result.exit_code, result.stdout, result.stderr) == (
+        0,
+        "No issues found.\n",
+        "",
+    )
+
+
+def test_lint_warning(tmp_path):
+    path = write_log(tmp_path, CLEAN + A_WARNING)
+    result = oneshot(path, "lint")
+    assert (result.exit_code, result.stderr) == (0, "")
+    assert result.stdout == f"{path}:2:19: {LISTS}\n"
+
+
+def test_lint_errors_and_an_include(tmp_path):
+    block = "@session\ndate: 2025-01-06\ndip: BW 5x5\n"
+    text = CLEAN + AN_ERROR + '@include "inc.ox"\n' + block
+    path = write_log(tmp_path, text, "\n" * 99 + AN_ERROR + A_WARNING)
+    result = oneshot(path, "lint")
+    assert (result.exit_code, result.stderr) == (1, "")
+    include = path.parent / "inc.ox"
+    assert result.stdout.splitlines() == [
+        f"{path}:2:21: Syntax error (line 2 left out)",
+        f"{path}:4:1: `@session` block is missing `@end` (lines 4–6 left out)",
+        f"{include}:100:21: Syntax error (line 100 left out)",
+        f"{include}:101:19: {LISTS}",
+    ]
 
 
 @pytest.mark.parametrize(
-    "text, code, expected",
+    "text, counts",
     [
-        (CLEAN, 0, "No parse errors found."),
-        (WARNINGS_ONLY, 0, "warning: Included file not found"),
-        (WITH_ERROR, 1, "Line 2, col 0:"),
+        (AN_ERROR * 2, "2 errors: parts of the log are left out."),
+        (AN_ERROR, "1 error: parts of the log are left out."),
+        (A_WARNING, "1 warning."),
+        (
+            A_WARNING + AN_ERROR * 2,
+            "2 errors, 1 warning: parts of the log are left out.",
+        ),
     ],
 )
-def test_lint(tmp_path, text, code, expected):
-    path = tmp_path / "log.ox"
-    path.write_text(text)
-    result = oneshot(path, "lint")
+@pytest.mark.parametrize("command, code", [("volume -m squat", 0), ("bogus", 2)])
+def test_other_commands_count_the_issues(tmp_path, text, counts, command, code):
+    path = write_log(tmp_path, CLEAN + text)
+    result = oneshot(path, *command.split())
+    assert result.stderr.splitlines()[0] == f"{counts} Run 'ox {path} lint'."
+    assert "left out" not in result.stdout
     assert result.exit_code == code
-    assert expected in result.stdout
-    assert "parse error(s)" not in result.stderr
+    path.write_text(CLEAN)
+    clean = oneshot(path, *command.split())
+    assert (clean.stdout, clean.exit_code) == (result.stdout, code)
+    assert "Run 'ox" not in clean.stderr
+
+
+def test_the_repl_counts_the_issues(tmp_path):
+    path = write_log(tmp_path, CLEAN + AN_ERROR)
+    result = run(path, ["reload" + ENTER, "exit" + ENTER])
+    line = "1 error: parts of the log are left out. Run 'lint'."
+    assert result.stderr.splitlines().count(line) == 2
 
 
 # AC 8
@@ -208,23 +277,12 @@ def test_empty_result_leaves_stdout_empty(log_path):
     assert result.stdout == ""
 
 
-def test_parse_error_count_on_stderr(tmp_path):
-    path = tmp_path / "log.ox"
-    path.write_text(WITH_ERROR)
-    result = oneshot(path, "plugins")
-    assert result.exit_code == 0
-    assert "1 parse error(s)" in result.stderr
-    assert "parse error" not in result.stdout
-
-
-def test_load_warning_on_stderr(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
+def test_lint_shows_plugin_problems(tmp_path):
     path = tmp_path / "log.ox"
     path.write_text(CLEAN + '@plugin "nope" "{}"\n')
-    result = oneshot(path, "plugins")
-    assert result.exit_code == 0
-    assert "config for unknown plugin 'nope'" in result.stderr
-    assert "nope" not in result.stdout
+    result = oneshot(path, "lint")
+    assert result.exit_code == 1
+    assert "config for unknown plugin 'nope'" in result.stdout
 
 
 # AC 9
@@ -287,13 +345,13 @@ def test_tui_needs_a_terminal(log_path):
 
 
 def test_tui_in_the_repl_dispatch(log_path):
-    from ox.cli import Session, load_log, dispatch
+    from ox.cli import Session, dispatch
 
-    log, db, ctx = load_log(log_path)
+    loaded = load_log(log_path)
     try:
-        code = dispatch(Session(file=log_path, log=log, db=db, ctx=ctx), "tui", "")
+        code = dispatch(Session(loaded), "tui", "")
     finally:
-        db.close()
+        loaded.db.close()
     assert code == 2
 
 

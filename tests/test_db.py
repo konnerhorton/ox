@@ -4,7 +4,7 @@ import sqlite3
 
 import pytest
 
-from ox.cli import parse_file
+from ox.load import parse_file
 from ox.data import TrainingLog
 from ox.db import create_db, _decompose_quantity
 from ox.units import ureg
@@ -151,7 +151,7 @@ class TestWeightInDatabase:
 
     def test_combined_weight_summed_in_db(self, tmp_path):
         """24kg+32kg should land as 56kg per set in the training view."""
-        from ox.cli import parse_file
+        from ox.load import parse_file
 
         f = tmp_path / "combined.ox"
         f.write_text("2025-01-10 T db-press: 24kg+32kg 5x5\n")
@@ -427,7 +427,7 @@ class TestWeighInsTable:
 
     @pytest.fixture
     def weigh_ins_db(self, log_with_weigh_ins_file):
-        from ox.cli import parse_file
+        from ox.load import parse_file
 
         conn = create_db(parse_file(log_with_weigh_ins_file))
         yield conn
@@ -454,7 +454,7 @@ class TestMovementDefinitionsTable:
     """Verify movement_definitions and movement_tags are populated."""
 
     def _db_from_src(self, tmp_path, src):
-        from ox.cli import parse_file
+        from ox.load import parse_file
 
         p = tmp_path / "log.ox"
         p.write_text(src)
@@ -502,7 +502,7 @@ class TestQueriesTable:
     """Verify the queries table is populated from StoredQuery objects."""
 
     def test_stored_query_inserted(self, log_with_query_file):
-        from ox.cli import parse_file
+        from ox.load import parse_file
 
         conn = create_db(parse_file(log_with_query_file))
         rows = conn.execute("SELECT name, sql FROM queries").fetchall()

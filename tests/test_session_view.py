@@ -4,7 +4,7 @@ import pytest
 from rich.console import Console, Group
 from rich.table import Table
 
-from ox.cli import parse_file
+from ox.load import parse_file
 from ox.session_view import CHANGED, notes_renderable, session_renderable
 
 LOG = """\
@@ -53,7 +53,7 @@ def log(tmp_path):
     path = tmp_path / "log.ox"
     path.write_text(LOG)
     log = parse_file(path)
-    assert log.diagnostics == ()
+    assert log.issues == ()
     return log
 
 

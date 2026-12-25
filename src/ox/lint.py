@@ -1,7 +1,7 @@
 """Lint utilities for ox training log files.
 
-Tree-sitter reports where parsing failed, not why. `collect_diagnostics` turns
-each ERROR node into a diagnostic, and where a line inside the error matches a
+Tree-sitter reports where parsing failed, not why. `collect_issues` turns
+each ERROR node into an issue, and where a line inside the error matches a
 known mistake (curly quotes, a malformed `srpe:` line, `135lbs`, `25min`, ...) it
 reports that mistake instead of a bare "Syntax error".
 
@@ -14,7 +14,7 @@ never picks up a hint.
 import re
 from typing import Callable, Optional
 
-from ox.data import Diagnostic
+from ox.data import Issue
 
 DATE = r"\d{4}-\d{2}-\d{2}"
 
@@ -301,7 +301,7 @@ def _char_span(node, lines: list[str]) -> tuple[int, Span]:
     return row, (to_char(node.start_point[1]), to_char(node.end_point[1]))
 
 
-def _semantic_warnings(root, lines: list[str]) -> list[Diagnostic]:
+def _semantic_warnings(root, lines: list[str]) -> list[Issue]:
     warnings = []
 
     def visit(node):
@@ -318,7 +318,7 @@ def _semantic_warnings(root, lines: list[str]) -> list[Diagnostic]:
         for target, message in found:
             row, (start, end) = _char_span(target, lines)
             warnings.append(
-                Diagnostic(
+                Issue(
                     line=row + 1,
                     col=start,
                     end_line=row + 1,
@@ -341,9 +341,9 @@ def _to_char(point: tuple[int, int], lines: list[str]) -> int:
     return len(line[:byte_col].decode("utf-8", errors="ignore"))
 
 
-def _node_diagnostic(node, lines: list[str], message: str, severity: str):
-    """A diagnostic spanning a node, which may cover several lines."""
-    return Diagnostic(
+def _node_issue(node, lines: list[str], message: str, severity: str):
+    """An issue spanning a node, which may cover several lines."""
+    return Issue(
         line=node.start_point[0] + 1,
         col=_to_char(node.start_point, lines),
         end_line=node.end_point[0] + 1,
@@ -353,15 +353,16 @@ def _node_diagnostic(node, lines: list[str], message: str, severity: str):
     )
 
 
-def _plugin_diagnostics(root, lines: list[str]) -> list[Diagnostic]:
+def plugin_issues(tree) -> list[Issue]:
     """Check `@plugin` directives: configs parse, names have one, once per name.
 
-    Names are checked within this file only: lint sees one file at a time and
-    doesn't run plugin files, so a name configured in two files, or on its
-    file's line and by name, is left to the REPL's load warnings.
+    Only for the language server, which sees one file at a time and doesn't run
+    plugin files. Loading a log makes its own checks, in `ox.plugins`.
     """
-    from ox.plugins import read_plugin_config
+    from ox.plugins import NO_CONFIG, read_plugin_config
 
+    root = tree.root_node
+    lines = root.text.decode("utf-8").split("\n")
     found = []
     configured: dict[str, int] = {}
     for node in root.children:
@@ -378,11 +379,10 @@ def _plugin_diagnostics(root, lines: list[str]) -> list[Diagnostic]:
         if config is None:
             if not loads_file:
                 found.append(
-                    _node_diagnostic(
+                    _node_issue(
                         target,
                         lines,
-                        f'@plugin "{name}" does nothing: add a config, '
-                        "or a .py path to load a file",
+                        NO_CONFIG.format(name),
                         "error",
                     )
                 )
@@ -390,7 +390,7 @@ def _plugin_diagnostics(root, lines: list[str]) -> list[Diagnostic]:
         if not loads_file:
             if name in configured:
                 found.append(
-                    _node_diagnostic(
+                    _node_issue(
                         target,
                         lines,
                         f"'{name}' is already configured on line {configured[name]}; "
@@ -404,20 +404,19 @@ def _plugin_diagnostics(root, lines: list[str]) -> list[Diagnostic]:
             read_plugin_config(config.text.decode("utf-8")[1:-1])
         except ValueError as e:
             found.append(
-                _node_diagnostic(
-                    config, lines, f"Plugin config doesn't parse: {e}", "error"
-                )
+                _node_issue(config, lines, f"Plugin config doesn't parse: {e}", "error")
             )
     return found
 
 
-def collect_diagnostics(tree) -> tuple[Diagnostic, ...]:
-    """Walk a tree-sitter tree and collect ERROR/MISSING nodes as Diagnostics.
+def collect_issues(tree) -> tuple[Issue, ...]:
+    """Walk a tree-sitter tree and collect ERROR/MISSING nodes as Issues.
 
-    Lines with a recognized mistake get one targeted diagnostic each (columns
+    Lines with a recognized mistake get one targeted issue each (columns
     in characters); other errors fall back to "Syntax error" / "Missing X".
     Lines that parse but lose or invent data (see `_semantic_warnings`) are
-    reported as warnings.
+    reported as warnings. `@plugin` directives have their own checks, in
+    `plugin_issues`.
     """
     lines = tree.root_node.text.decode("utf-8").split("\n")
     errors, missing = [], []
@@ -456,8 +455,8 @@ def collect_diagnostics(tree) -> tuple[Diagnostic, ...]:
         generic.append((node, f"Missing {node.type}"))
     generic.extend((node, "Syntax error") for node in unexplained)
 
-    diagnostics = [
-        Diagnostic(
+    issues = [
+        Issue(
             line=row + 1,
             col=start,
             end_line=row + 1,
@@ -467,18 +466,10 @@ def collect_diagnostics(tree) -> tuple[Diagnostic, ...]:
         )
         for row, ((start, end), message) in hints.items()
     ]
-    diagnostics.extend(
-        Diagnostic(
-            line=node.start_point[0] + 1,
-            col=node.start_point[1],
-            end_line=node.end_point[0] + 1,
-            end_col=node.end_point[1],
-            message=message,
-            severity="error",
-        )
+    issues.extend(
+        _node_issue(node, lines, message, "error")
         for node, message in generic
         if node.start_point[0] not in hints
     )
-    diagnostics.extend(_semantic_warnings(tree.root_node, lines))
-    diagnostics.extend(_plugin_diagnostics(tree.root_node, lines))
-    return tuple(sorted(diagnostics, key=lambda d: (d.line, d.col)))
+    issues.extend(_semantic_warnings(tree.root_node, lines))
+    return tuple(sorted(issues, key=lambda d: (d.line, d.col)))

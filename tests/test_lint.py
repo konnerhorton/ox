@@ -1,4 +1,4 @@
-"""Tests for lint/diagnostic reporting."""
+"""Tests for lint and issue reporting."""
 
 from unittest.mock import patch
 
@@ -6,9 +6,10 @@ import pytest
 
 from click.testing import CliRunner
 
-from ox.cli import cli, parse_file
-from ox.lint import collect_diagnostics
-from ox.data import Diagnostic
+from ox.cli import cli
+from ox.load import parse_file
+from ox.lint import collect_issues, plugin_issues
+from ox.data import Issue
 
 from tree_sitter import Parser
 
@@ -20,36 +21,36 @@ def _parse_tree(text: str):
     return parser.parse(bytes(text, encoding="utf-8"))
 
 
-class TestCollectDiagnostics:
-    def test_valid_file_no_diagnostics(self):
+class TestCollectIssues:
+    def test_valid_file_no_issues(self):
         text = "2025-01-10 T pullups: BW 5x10\n"
         tree = _parse_tree(text)
-        assert collect_diagnostics(tree) == ()
+        assert collect_issues(tree) == ()
 
-    def test_lbs_unit_produces_diagnostic(self):
+    def test_lbs_unit_produces_issue(self):
         # "lbs" is not a valid unit; valid unit is "lb"
         text = "2025-01-10 T bench-press: 135lbs 5x5\n"
         tree = _parse_tree(text)
-        diagnostics = collect_diagnostics(tree)
-        assert len(diagnostics) == 1
-        d = diagnostics[0]
-        assert isinstance(d, Diagnostic)
+        issues = collect_issues(tree)
+        assert len(issues) == 1
+        d = issues[0]
+        assert isinstance(d, Issue)
         assert d.line == 1
         assert d.severity == "error"
 
     def test_multiple_errors_all_collected(self):
         text = "2025-01-10 T bench-press: 135lbs 5x5\n2025-01-11 T squat: 225lbs 3x5\n"
         tree = _parse_tree(text)
-        diagnostics = collect_diagnostics(tree)
-        assert len(diagnostics) >= 2
+        issues = collect_issues(tree)
+        assert len(issues) >= 2
 
-    def test_diagnostic_fields(self):
+    def test_issue_fields(self):
         # An unknown unit with no hint falls back to the generic message
         text = "2025-01-10 T bench-press: 135zz 5x5\n"
         tree = _parse_tree(text)
-        diagnostics = collect_diagnostics(tree)
-        assert len(diagnostics) >= 1
-        d = diagnostics[0]
+        issues = collect_issues(tree)
+        assert len(issues) >= 1
+        d = issues[0]
         assert d.line >= 1
         assert d.col >= 0
         assert d.end_line >= d.line
@@ -59,7 +60,7 @@ class TestCollectDiagnostics:
     def test_multiline_session_valid(self):
         text = "@session\ndate: 2025-01-11\nname: Upper Day\nbench-press: 135lb 5x5\n@end\n"
         tree = _parse_tree(text)
-        assert collect_diagnostics(tree) == ()
+        assert collect_issues(tree) == ()
 
 
 def _session(*lines: str) -> str:
@@ -67,11 +68,11 @@ def _session(*lines: str) -> str:
     return f"@session\ndate: 2025-01-11\n{body}@end\n"
 
 
-def _only(text: str) -> Diagnostic:
-    """The single diagnostic `text` produces."""
-    diagnostics = collect_diagnostics(_parse_tree(text))
-    assert len(diagnostics) == 1, diagnostics
-    return diagnostics[0]
+def _only(text: str) -> Issue:
+    """The single issue `text` produces."""
+    issues = collect_issues(_parse_tree(text))
+    assert len(issues) == 1, issues
+    return issues[0]
 
 
 class TestLintHints:
@@ -120,7 +121,7 @@ class TestLintHints:
         assert message in d.message
         assert d.severity == "error"
 
-    def test_old_syntax_falls_back_to_general_diagnostics(self):
+    def test_old_syntax_falls_back_to_general_issues(self):
         """Pre-0.6 syntax has no hint of its own but is still rejected."""
         for text in (
             "2025-01-10 * pullups: BW 5x10\n",
@@ -130,10 +131,10 @@ class TestLintHints:
             assert (d.line, d.message, d.severity) == (1, "Syntax error", "error")
 
         header = "@session\n2025-01-12 * Lower\nsquat: 100kg 5x5\n@end\n"
-        diagnostics = collect_diagnostics(_parse_tree(header))
-        assert diagnostics[0].line == 1
-        assert "start with a `date:`" in diagnostics[0].message
-        assert all(d.severity == "error" for d in diagnostics)
+        issues = collect_issues(_parse_tree(header))
+        assert issues[0].line == 1
+        assert "start with a `date:`" in issues[0].message
+        assert all(d.severity == "error" for d in issues)
 
         d = _only(_session('srpe: "5; PT45M"'))
         assert (d.line, d.severity) == (3, "error")
@@ -150,6 +151,10 @@ class TestLintHints:
         d = _only("2025-01-10 note “knee sore”\n")
         assert (d.col, d.end_col) == (16, 27)
 
+    def test_syntax_error_columns_count_characters(self):
+        d = _only('2025-01-10 note "é" x\n')
+        assert (d.message, d.col, d.end_col) == ("Syntax error", 20, 21)
+
     def test_unclosed_quote_does_not_swallow_later_lines(self):
         """A quoted string stops at the end of its line."""
         text = (
@@ -157,9 +162,9 @@ class TestLintHints:
             + "2025-01-12 T squat: 100kg 5x5\n"
             + '2025-01-13 T bench: 60kg 5x5 "fine"\n'
         )
-        diagnostics = collect_diagnostics(_parse_tree(text))
-        assert [d.line for d in diagnostics] == [3]
-        assert "Unclosed" in diagnostics[0].message
+        issues = collect_issues(_parse_tree(text))
+        assert [d.line for d in issues] == [3]
+        assert "Unclosed" in issues[0].message
 
     @pytest.mark.parametrize(
         "breaker, line",
@@ -190,8 +195,8 @@ class TestLintHints:
         walk(tree.root_node)
         assert 3 in covered, "the valid line must sit inside the ERROR node"
 
-        diagnostics = collect_diagnostics(tree)
-        assert [d.line for d in diagnostics] == [3]
+        issues = collect_issues(tree)
+        assert [d.line for d in issues] == [3]
 
     def test_unrecognized_error_stays_generic(self):
         assert _only("2025-01-10 T bench-press: 135zz 5x5\n").message == (
@@ -199,7 +204,7 @@ class TestLintHints:
         )
 
 
-def _warning(text: str) -> Diagnostic:
+def _warning(text: str) -> Issue:
     d = _only(text)
     assert d.severity == "warning", d
     return d
@@ -228,7 +233,7 @@ class TestSemanticWarnings:
 
     @pytest.mark.parametrize("rating", ["1", "10"])
     def test_srpe_rating_in_range(self, rating):
-        assert collect_diagnostics(_parse_tree(_session(f"srpe: {rating} PT30M"))) == ()
+        assert collect_issues(_parse_tree(_session(f"srpe: {rating} PT30M"))) == ()
 
     def test_list_longer_than_rep_scheme(self):
         d = _warning("2025-01-12 T run: PT30S/PT20S/PT10S 2x1\n")
@@ -260,36 +265,42 @@ class TestSemanticWarnings:
         ],
     )
     def test_matching_lengths_are_clean(self, line):
-        assert collect_diagnostics(_parse_tree(line + "\n")) == ()
+        assert collect_issues(_parse_tree(line + "\n")) == ()
 
     def test_columns_count_characters_not_bytes(self):
         d = _warning('2025-01-12 T run: 100m/200m 3x1 "é"\n'.replace("run", "rün"))
         assert (d.col, d.end_col) == (18, 27)
 
     def test_block_with_syntax_error_gets_no_warnings(self):
-        diagnostics = collect_diagnostics(
+        issues = collect_issues(
             _parse_tree(_session("name: A", "name: B", "squat: 135lbs 5x5"))
         )
-        assert [d.severity for d in diagnostics] == ["error"]
+        assert [d.severity for d in issues] == ["error"]
 
 
-class TestPluginDiagnostics:
+def _only_plugin(text: str) -> Issue:
+    issues = plugin_issues(_parse_tree(text))
+    assert len(issues) == 1, issues
+    return issues[0]
+
+
+class TestPluginIssues:
     """@plugin checks: configs parse, a name has a config, one config per name."""
 
     def test_config_doesnt_parse(self):
-        d = _only('@plugin "volume" "{\'a\': [}"\n')
+        d = _only_plugin('@plugin "volume" "{\'a\': [}"\n')
         assert d.severity == "error"
         assert d.message.startswith("Plugin config doesn't parse: closing parenthesis")
         assert (d.line, d.col, d.end_line, d.end_col) == (1, 17, 1, 27)
 
     def test_multiline_config_span(self):
         text = '# é\n@plugin "é" "{\n  \'a\': x,\n}"\n'
-        d = _only(text)
+        d = _only_plugin(text)
         assert d.message == "Plugin config doesn't parse: 'x' is not a literal (line 2)"
         assert (d.line, d.col, d.end_line, d.end_col) == (2, 12, 4, 2)
 
     def test_name_without_config(self):
-        d = _only('@plugin "mix"\n')
+        d = _only_plugin('@plugin "mix"\n')
         assert d.severity == "error"
         assert d.message == (
             '@plugin "mix" does nothing: add a config, or a .py path to load a file'
@@ -297,7 +308,7 @@ class TestPluginDiagnostics:
         assert (d.line, d.col, d.end_line, d.end_col) == (1, 8, 1, 13)
 
     def test_name_configured_twice(self):
-        d = _only('@plugin "mix" "1"\n\n@plugin "mix" "2"\n')
+        d = _only_plugin('@plugin "mix" "1"\n\n@plugin "mix" "2"\n')
         assert d.severity == "warning"
         assert (
             d.message == "'mix' is already configured on line 1; this config is ignored"
@@ -315,28 +326,28 @@ class TestPluginDiagnostics:
         ],
     )
     def test_silent(self, text):
-        assert collect_diagnostics(_parse_tree(text)) == ()
+        assert plugin_issues(_parse_tree(text)) == []
 
     def test_unclosed_quote_is_a_config_error(self):
         text = '@plugin "mix" "{\'a\': 1}\n2025-01-10 T pullups: BW 5x10 "ok"\n'
-        diags = collect_diagnostics(_parse_tree(text))
+        diags = plugin_issues(_parse_tree(text))
         assert diags[0].line == 1
         assert diags[0].message.startswith("Plugin config doesn't parse")
 
 
-class TestTrainingLogDiagnostics:
-    def test_parse_file_valid_log_no_diagnostics(self, simple_log_file):
+class TestTrainingLogIssues:
+    def test_parse_file_valid_log_no_issues(self, simple_log_file):
         log = parse_file(simple_log_file)
-        assert log.diagnostics == ()
+        assert log.issues == ()
 
-    def test_parse_file_invalid_log_has_diagnostics(self, tmp_path):
+    def test_parse_file_invalid_log_has_issues(self, tmp_path):
         bad_file = tmp_path / "bad.ox"
         bad_file.write_text("2025-01-10 T bench-press: 135lbs 5x5\n")
         log = parse_file(bad_file)
-        assert len(log.diagnostics) >= 1
-        assert all(isinstance(d, Diagnostic) for d in log.diagnostics)
+        assert len(log.issues) >= 1
+        assert all(isinstance(d, Issue) for d in log.issues)
 
-    def test_diagnostics_correct_line(self, tmp_path):
+    def test_issues_correct_line(self, tmp_path):
         content = (
             "# comment\n"
             "2025-01-10 T pullups: BW 5x10\n"
@@ -345,9 +356,9 @@ class TestTrainingLogDiagnostics:
         bad_file = tmp_path / "bad.ox"
         bad_file.write_text(content)
         log = parse_file(bad_file)
-        assert len(log.diagnostics) >= 1
+        assert len(log.issues) >= 1
         # The bad line is line 3
-        assert any(d.line == 3 for d in log.diagnostics)
+        assert any(d.line == 3 for d in log.issues)
 
 
 def _invoke_repl(file_path, commands: list[str]):
@@ -366,31 +377,32 @@ class TestLintCommand:
     def test_lint_no_errors(self, simple_log_file):
         result = _invoke_repl(simple_log_file, ["lint"])
         assert result.exit_code == 0
-        assert "No parse errors found" in result.output
+        assert "No issues found." in result.output
 
     def test_lint_shows_errors(self, tmp_path):
         bad_file = tmp_path / "bad.ox"
         bad_file.write_text("2025-01-10 T bench-press: 135lbs 5x5\n")
         result = _invoke_repl(bad_file, ["lint"])
         assert result.exit_code == 0
-        assert "Line" in result.output
-        assert "Unknown unit `lbs`: use `lb`" in result.output
+        assert (
+            f"{bad_file}:1:30: Unknown unit `lbs`: use `lb` (line 1 left out)\n"
+            in result.output
+        )
 
     def test_lint_labels_warnings(self, tmp_path):
         log_file = tmp_path / "log.ox"
         log_file.write_text("2025-01-10 T run: 100m/200m 3x1\n")
         result = _invoke_repl(log_file, ["lint"])
-        assert "Line 1, col 18: warning: distance lists 2 values" in result.output
+        assert f"{log_file}:1:19: warning: distance lists 2 values" in result.output
 
     def test_load_warning_shown_when_errors(self, tmp_path):
         bad_file = tmp_path / "bad.ox"
         bad_file.write_text("2025-01-10 T bench-press: 135lbs 5x5\n")
         result = _invoke_repl(bad_file, [])
         assert result.exit_code == 0
-        assert "parse error" in result.output.lower()
-        assert "lint" in result.output
+        assert "left out. Run 'lint'." in result.output
 
     def test_no_load_warning_for_valid_file(self, simple_log_file):
         result = _invoke_repl(simple_log_file, [])
         assert result.exit_code == 0
-        assert "parse error" not in result.output.lower()
+        assert "Run 'lint'" not in result.output

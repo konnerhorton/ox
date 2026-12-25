@@ -16,7 +16,7 @@ from ox.add import (
     run_add,
     verify,
 )
-from ox.cli import parse_file
+from ox.load import parse_file
 from ox.completion import MovementLineCompleter, SessionNameCompleter
 
 ROOT = """\
@@ -375,3 +375,12 @@ def test_driver_cancel(log, log_path, exc, at):
     assert run_add(log, log_path, script.ask, DAY, script.echo) is None
     assert script.echoed[-1] == "Cancelled."
     assert log_path.read_bytes() == before
+
+
+# docs/work/log-loading.md decision 22: `add` accepts only what loads
+def test_a_value_that_doesnt_exist_is_refused():
+    too_long = "the duration PT99999999999999H is too long"
+    assert check_line("run: PT99999999999999H", DAY) == (
+        f"Can't read this entry: {too_long}"
+    )
+    assert too_long in check_srpe("5 PT99999999999999H", DAY)

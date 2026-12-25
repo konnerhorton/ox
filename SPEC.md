@@ -37,6 +37,21 @@ What's built, what's open and what's next: [`STATUS.md`](STATUS.md).
 - LSP completions for session templates
 - Snippets for common entry patterns
 
+## Loading
+
+- **What ox can't read is left out and reported, never guessed at.** An entry with an error in it is left out whole, the
+  line or the block, and everything else loads. A missing session with an error pointing at it is better than wrong
+  numbers.
+- **Everything wrong in a log is an issue with a file and a line:** an error when something was left out, a warning when
+  nothing was. That covers the text, includes, plugin files and plugin configs, in one list, which `lint` prints.
+- **A load fails only when the main file can't be read,** and then nothing changes: a reload keeps the old log.
+- **A block reaches its `@end` before a blank line, another block or a line starting with a date.** One that doesn't is
+  left out alone, so a forgotten `@end` can't swallow what follows.
+- **When a name is defined twice, the first in load order wins:** stored queries, movement definitions, plugin configs
+  and plugin files. Load order is a file's own entries, then each of its includes in turn. A user plugin may replace a
+  builtin.
+- **A loaded log holds everything that came from it,** its plugin registry included. Nothing is shared between logs.
+
 ## Plugins
 
 - **Every analysis feature is a plugin,** builtin or user. A plugin receives the parsed log and its database and
@@ -66,7 +81,8 @@ What's built, what's open and what's next: [`STATUS.md`](STATUS.md).
   and the summary); the one-shot CLI runs commands, `add` included. The REPL stays the default when no command
   is given until the TUI has been used for a while, then it is retired.
 - **`ox [FILE] tui` opens the TUI.** It exists only in the one-shot form and needs a terminal. It reads the log and
-  never writes it: editing goes through `$EDITOR`, and the TUI reloads when the log or an include changes.
+  never writes it: editing goes through `$EDITOR`, and the TUI reloads when the log, an include or a plugin file
+  changes, or a missing one appears.
 - **The REPL opens on the summary:** the `summary` builtin's panels, printed once after the load lines, as
   configured in the log. `reload` and `add` don't reprint it; `summary` does.
 - **The TUI is arranged like lazygit.** A left column holds the log's panels, each showing its brief, above the sessions
@@ -82,6 +98,8 @@ What's built, what's open and what's next: [`STATUS.md`](STATUS.md).
 - **The config file is a pointer, not a second home for settings.** A setting that would still be true if the log moved
   to another computer goes in the `.ox` file (see "Plugins").
 - **Results go to stdout; everything else to stderr:** errors, warnings, `No results.`, load messages.
+- **`lint` prints each issue as `<path>:<line>:<column>: <message>`,** with the file's full path. Other commands say how
+  many issues there are and still run.
 - **Exit codes:** 0 the command ran, 1 it ran and failed (including `lint` finding an error), 2 the command line was
   wrong (no or missing log, a config file ox can't use, unknown command, bad args).
 

@@ -12,13 +12,47 @@ DATE_FORMAT = "%Y-%m-%d"
 
 
 @dataclass(frozen=True, slots=True)
-class Diagnostic:
-    line: int  # 1-based line number
-    col: int  # 0-based column
+class Issue:
+    """Something wrong in a log: an error when part of the log is left out because
+    of it, a warning when nothing is.
+
+    Attributes:
+        line: 1-based line it starts on
+        col: 0-based column it starts at, in characters
+        end_line: 1-based line it ends on
+        end_col: 0-based column it ends before, in characters
+        message: What's wrong
+        severity: "error" or "warning"
+        file: Absolute path of the file it's in, or None for text that isn't
+            from a file
+        left_out: The first and last line of the entry left out, or None when
+            no entry is
+    """
+
+    line: int
+    col: int
     end_line: int
     end_col: int
     message: str
-    severity: str  # "error" | "warning"
+    severity: str
+    file: Optional[Path] = None
+    left_out: Optional[tuple[int, int]] = None
+
+    @classmethod
+    def at_directive(
+        cls, file: Path, line: int, message: str, severity: str = "error"
+    ) -> "Issue":
+        """An issue about the file or plugin that a directive names. It's at the
+        directive's line, and names no lines left out."""
+        return cls(
+            line=line,
+            col=0,
+            end_line=line,
+            end_col=0,
+            message=message,
+            severity=severity,
+            file=file,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -443,7 +477,7 @@ class TrainingLog:
 
     Attributes:
         sessions: Tuple of TrainingSession objects
-        diagnostics: Tuple of parse diagnostics (errors/warnings)
+        issues: Tuple of parse issues (errors/warnings)
         files: Absolute path of every file read: the log first, then its
             includes in load order (missing and circular includes left out)
     """
@@ -451,7 +485,7 @@ class TrainingLog:
     # TODO: Add attributes to docstring and improve description
     sessions: tuple[TrainingSession, ...]
     notes: tuple[Note, ...] = field(default_factory=tuple)
-    diagnostics: tuple[Diagnostic, ...] = field(default_factory=tuple)
+    issues: tuple[Issue, ...] = field(default_factory=tuple)
     queries: tuple[StoredQuery, ...] = field(default_factory=tuple)
     weigh_ins: tuple[WeighIn, ...] = field(default_factory=tuple)
     plugin_directives: tuple[PluginDirective, ...] = field(default_factory=tuple)
@@ -462,7 +496,7 @@ class TrainingLog:
     def plugin_config(self, name: str) -> object | None:
         """The parsed config the log gives plugin `name`, or None if it gives none.
 
-        Set when the log loads (`ox.cli.load_log`): the first
+        Set when the log loads (`ox.load.load_log`): the first
         `@plugin "<name>" "<config>"`, or config on the line loading the
         plugin's file, wins.
         """

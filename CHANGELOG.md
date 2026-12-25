@@ -1,10 +1,27 @@
 # Unreleased
 
+- **One mistake no longer hides your log.** A mistyped date (`2025-02-30`), two stored queries or `@movement` blocks
+  with one name, a missing plugin or an include that isn't text used to stop the log from loading, or print a
+  traceback. Now everything else loads, and `ox lint` says what was left out. Only a log that can't be read at all
+  fails to load.
+- **Changed: an entry with an error is left out whole.** A mistake in a `@session` block could load a set as
+  bodyweight, or give a movement another one's sets. Now the session is left out until you fix it, and every command
+  says so: `1 error: parts of the log are left out. Run 'ox training.ox lint'.`
+- **Fixed: a session with no `@end` no longer takes in the ones after it.** A block has to reach its `@end` before a
+  blank line, another block or a line starting with a date. One that doesn't is left out by itself.
+- **Changed: `ox lint` shows each issue's file and the lines left out,** as in
+  `/home/me/logs/training.ox:12:32: Unknown unit ...: ... (line 12 left out)`, so an issue in an include can be found.
+  Columns count from 1. It also lists problems with plugin files and their configs.
+- **Changed: a missing include is an error,** at its `@include` line, and `ox lint` exits 1 for it.
+- **Changed: when two plugin files register the same name, the first one wins.** The second used to.
+- **Changed for scripts: `from ox.load import parse_file`,** in place of `ox.cli`. `log.diagnostics` is now
+  `log.issues`. `ox.load.load_log` gives the log with its database and plugins.
+- **The TUI reloads when a plugin file changes,** and when a missing include or plugin file appears.
 - **Run `ox` from any folder without naming the log.** Put `log = "~/logs/training.ox"` in `~/.config/ox/config.toml`,
   and `ox`, `ox volume -m squat`, `ox add` and every other command use that log. `ox other.ox volume -m squat` still
   uses another one. See "Default log" in the CLI reference.
 - **Open the log in your editor: `ox edit`.** It runs `$VISUAL` or `$EDITOR` at the end of the log, and works on a log
-  that fails to load.
+  that can't be read.
 - **Changed: a log in the current folder without the `.ox` ending needs `./`,** as in `ox ./training.txt`. The first
   word is a log only if it ends in `.ox` or contains a slash. `ox` says so when it finds such a file.
 - **Browse your log full-screen: `ox <file> tui`.** Small panels on the left say where your training stands: this

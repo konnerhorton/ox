@@ -12,7 +12,7 @@ from ox.builtins.srpe import (
     _strain_risk,
     srpe_report,
 )
-from ox.cli import parse_file
+from ox.load import parse_file
 from ox.db import create_db
 from ox.plugins import PlotResult, PluginContext, TableResult
 

@@ -12,7 +12,7 @@ from ox.builtins.wendler531 import (
     register,
     wendler531,
 )
-from ox.cli import parse_file
+from ox.load import parse_file
 from ox.plugins import PluginContext, TextResult
 from ox.sql_utils import parse_plugin_args
 
@@ -236,7 +236,7 @@ def test_appended_file_round_trips(tmp_path):
     path.write_text("2026-01-01 T pullups: BW 5x10\n")
     _cycle(file=str(path))
     log = parse_file(path)
-    assert log.diagnostics == ()
+    assert log.issues == ()
     original, *planned = sorted(log.sessions, key=lambda s: s.date)
     assert original.date == date(2026, 1, 1)
     assert original.completed is True

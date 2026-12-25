@@ -18,8 +18,7 @@ from rich.console import Console
 from rich.text import Text
 from textual import events
 
-from ox.cli import load_log
-from ox.plugins import LOAD_WARNINGS, load_plugins
+from ox.load import load_log
 from ox.tui import (
     OxApp,
     PanelBox,
@@ -85,7 +84,6 @@ ORDER = [
 
 @pytest.fixture
 def tui_log(tmp_path) -> Path:
-    load_plugins()
     (tmp_path / "more.ox").write_text(INCLUDE)
     path = tmp_path / "log.ox"
     path.write_text(LOG)
@@ -96,8 +94,7 @@ OCT31 = date(2026, 10, 31)  # a Saturday
 
 
 def make_app(path: Path, today: date | None = OCT31) -> OxApp:
-    log, db, ctx = load_log(path)
-    app = OxApp(path, log, db, ctx, today=today)
+    app = OxApp(load_log(path), today=today)
     app.poll_interval = 3600  # tests call check_for_changes() themselves
     return app
 
@@ -186,7 +183,8 @@ def list_items(app: OxApp) -> list[SessionItem]:
 
 # AC 1
 def test_list_order_and_labels(tui_log):
-    log, db, _ = load_log(tui_log)
+    loaded = load_log(tui_log)
+    log, db = loaded.log, loaded.db
     db.close()
     got = [(s.date.isoformat(), s.name, s.completed) for s in ordered_sessions(log)]
     assert got == ORDER
@@ -258,9 +256,10 @@ def test_q_quits_with_zero(tui_log):
 
 
 def test_fixture_has_no_parse_errors(tui_log):
-    log, db, _ = load_log(tui_log)
+    loaded = load_log(tui_log)
+    log, db = loaded.log, loaded.db
     db.close()
-    assert log.diagnostics == ()
+    assert log.issues == ()
 
 
 # AC 8
@@ -290,6 +289,55 @@ def test_a_file_gone_missing_reloads(tui_log):
         assert len(list_items(app)) == 4
 
     run_app(make_app(tui_log), body)
+
+
+# docs/work/log-loading.md AC 16
+def test_a_missing_include_that_appears_reloads(tui_log):
+    include = tui_log.parent / "more.ox"
+    include.unlink()
+
+    async def body(app, pilot):
+        assert len(list_items(app)) == 4
+        assert status(app).startswith("1 error: ")
+        await app.check_for_changes()
+        assert app.load_count == 0
+        include.write_text(INCLUDE)
+        await app.check_for_changes()
+        await pilot.pause()
+        assert (app.load_count, len(list_items(app)), status(app)) == (1, 5, "")
+
+    run_app(make_app(tui_log), body)
+
+
+def test_a_plugin_file_that_changes_reloads(full_log):
+    plugin = full_log.parent / "mine.py"
+    plugin.write_text(USER_PLUGIN)
+    full_log.write_text('@plugin "mine.py"\n' + full_log.read_text())
+
+    async def body(app, pilot):
+        async def after(change) -> tuple[str, bool]:
+            count = app.load_count
+            change()
+            await app.check_for_changes()
+            await pilot.pause()
+            assert app.load_count == count + 1
+            return boxes(app)[0][1], status(app).startswith("1 error: ")
+
+        assert boxes(app)[0] == ("1 mine", "first\nsecond")
+        edited = USER_PLUGIN.replace("first", "other")  # the same size
+        assert await after(lambda: plugin.write_text(edited)) == (
+            "other\nsecond",
+            False,
+        )
+        gone = ("unknown plugin: mine", True)
+        assert await after(plugin.unlink) == gone
+        assert await after(lambda: plugin.write_text("oops(")) == gone
+        assert await after(lambda: plugin.write_text(USER_PLUGIN)) == (
+            "first\nsecond",
+            False,
+        )
+
+    run_app(make_app(with_panels(full_log, "['mine']")), body)
 
 
 # AC 9
@@ -361,13 +409,16 @@ def test_reload_falls_back_to_the_same_position(tui_log):
     run_app(make_app(tui_log), body)
 
 
+ONE_ERROR = "1 error: parts of the log are left out."
+
+
 # AC 11
 def test_parse_errors_in_the_status_line(tmp_path):
     path = tmp_path / "log.ox"
     path.write_text("2026-01-01 T squat: 100kg 5x5\nthis is not ox\n")
 
     async def body(app, pilot):
-        assert status(app) == f"1 parse error(s): run 'ox {path} lint'"
+        assert status(app) == f"{ONE_ERROR} Run 'ox {path} lint'."
         assert len(list_items(app)) == 1
 
     run_app(make_app(path), body)
@@ -379,7 +430,7 @@ def test_parse_error_hint_keeps_the_dot_slash(tmp_path, monkeypatch):
     Path("training.txt").write_text("nonsense line\n")
 
     async def body(app, pilot):
-        assert "run 'ox ./training.txt lint'" in status(app)
+        assert "Run 'ox ./training.txt lint'." in status(app)
 
     run_app(make_app(Path("./training.txt")), body)
 
@@ -1011,20 +1062,18 @@ def test_resize_redraws_the_plots(full_log):
     run_app(make_app(full_log), body)
 
 
-# panels AC 19
+# panels AC 19, and docs/work/log-loading.md AC 12
 def test_failed_reload_then_a_resize_changes_nothing(full_log):
-    """The load fails late, after it has replaced the plugin registry."""
+    """The old log's own plugin still runs."""
     (full_log.parent / "mine.py").write_text(USER_PLUGIN)
     good = '@plugin "mine.py"\n' + full_log.read_text()
     full_log.write_text(good)
     with_panels(full_log, "['mine', 'weighin']")
-    twice = '2026-10-01 query "q" "SELECT 1"\n' * 2
-    broken = full_log.read_text().replace('@plugin "mine.py"\n', twice)
 
     async def body(app, pilot):
         before = boxes(app)
         assert before[0] == ("1 mine", "first\nsecond")
-        full_log.write_text(broken)
+        full_log.write_bytes(b"\xff")  # not UTF-8, and no @plugin line
         await app.reload()
         await pilot.pause()
         assert status(app).startswith("reload failed: ")
@@ -1071,22 +1120,16 @@ def test_config_warnings_in_the_status_line(tmp_path):
 
     async def body(app, pilot):
         assert status(app) == warning
-        # A load warning comes first
-        path.write_text(typo + '@plugin "nosuch" "{}"\n')
-        await app.reload()
-        assert status(app) == "log.ox:2: config for unknown plugin 'nosuch' (+1 more)"
-        # After the parse errors
+        # After the issues
         path.write_text(typo + "this is not ox\n")
         await app.reload()
-        assert status(app) == f"1 parse error(s): run 'ox {path} lint' · {warning}"
+        assert status(app) == f"{ONE_ERROR} Run 'ox {path} lint'. · {warning}"
         path.write_text("")
         await app.reload()
         assert status(app) == ""
 
     path.write_text(typo)
-    with pytest.MonkeyPatch.context() as patch:
-        patch.chdir(tmp_path)
-        run_app(make_app(path), body)
+    run_app(make_app(path), body)
 
 
 def test_failed_reload_hides_the_warnings(tmp_path, monkeypatch):
@@ -1097,13 +1140,11 @@ def test_failed_reload_hides_the_warnings(tmp_path, monkeypatch):
 
     async def body(app, pilot):
         def boom(file):
-            LOAD_WARNINGS.append("from the failed load")
             raise OSError("disk on fire")
 
         monkeypatch.setattr(ox.tui, "load_log", boom)
         await app.reload()
         assert status(app).startswith("reload failed: disk on fire")
-        assert "from the failed load" not in LOAD_WARNINGS
 
     run_app(make_app(path), body)
 

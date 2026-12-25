@@ -6,8 +6,9 @@ from pathlib import Path
 import pytest
 
 from ox.builtins.movements import _fmt_gap, _usual_gap
-from ox.cli import load_log, run_plugin
-from ox.plugins import PLUGINS, load_plugins
+from ox.cli import run_plugin
+from ox.load import load_log
+from ox.plugins import builtin_plugins
 from ox.sql_utils import parse_plugin_args
 
 TODAY = date(2026, 11, 21)
@@ -93,13 +94,12 @@ def make_ctx(tmp_path, config=None):
     )
     path = tmp_path / "log.ox"
     path.write_text(text)
-    _, _, ctx = load_log(path)
+    ctx = load_log(path).ctx
     return ctx
 
 
 def run(ctx, args="", **kw):
-    load_plugins(ctx.log)
-    entry = PLUGINS["movements"]
+    entry = builtin_plugins()["movements"]
     return entry["fn"](
         ctx, **parse_plugin_args(entry["params"], args), today=TODAY, **kw
     )
@@ -259,14 +259,12 @@ def test_bad_by(ctx):
 
 # AC 11
 def test_listed_by_plugins():
-    load_plugins()
-    assert "movements" in PLUGINS
+    assert "movements" in builtin_plugins()
 
 
 def test_parses_full_flag_string():
-    load_plugins()
     args = "-m a,b --short 2w --long 1y --by group --sort last -n 5"
-    assert parse_plugin_args(PLUGINS["movements"]["params"], args) == {
+    assert parse_plugin_args(builtin_plugins()["movements"]["params"], args) == {
         "movements": "a,b",
         "short": "2w",
         "long": "1y",
@@ -283,8 +281,7 @@ def test_m_completes_after_comma(ctx):
 
     from ox.cli import build_completer
 
-    load_plugins(ctx.log)
-    completer = build_completer(ctx.log)
+    completer = build_completer(ctx.log, ctx.plugins)
     found = [
         c.text
         for c in completer.get_completions(
@@ -295,7 +292,6 @@ def test_m_completes_after_comma(ctx):
 
 
 def test_bad_window_through_run_plugin(ctx, capsys):
-    load_plugins(ctx.log)
     run_plugin(ctx, "movements", "--short 8x")
     assert "--short: '8x'" in capsys.readouterr().err
 
@@ -303,7 +299,8 @@ def test_bad_window_through_run_plugin(ctx, capsys):
 # AC 12
 @pytest.mark.parametrize("name", ["example.ox", "advanced.ox"])
 def test_examples(name):
-    _, db, ctx = load_log(EXAMPLES / name)
+    loaded = load_log(EXAMPLES / name)
+    db, ctx = loaded.db, loaded.ctx
     expected = {
         r[0]
         for r in db.execute(
@@ -312,7 +309,7 @@ def test_examples(name):
             "UNION SELECT name FROM movement_definitions"
         )
     }
-    result = PLUGINS["movements"]["fn"](ctx)
+    result = builtin_plugins()["movements"]["fn"](ctx)
     assert sorted(names(result)) == sorted(expected)
     assert len(names(result)) == len(set(names(result)))
 
@@ -475,8 +472,8 @@ def _overdue(tmp_path, config: str | None, args: str = "-o overdue", today=OCT31
     head = f'@plugin "movements" "{{{config}}}"\n' if config else ""
     path = tmp_path / "log.ox"
     path.write_text(head + "\n".join(sorted(lines)) + "\n\n" + PLANNED)
-    ctx = load_log(path)[2]
-    entry = PLUGINS["movements"]
+    ctx = load_log(path).ctx
+    entry = builtin_plugins()["movements"]
     return entry["fn"](ctx, **parse_plugin_args(entry["params"], args), today=today)
 
 

@@ -8,12 +8,11 @@ The app reads the log and never writes it.
 """
 
 import os
-import sqlite3
 import subprocess
 from datetime import date, datetime
 from pathlib import Path
 
-from rich.console import RenderableType
+from rich.console import Console, RenderableType
 from rich.text import Text
 from textual import events
 from textual.app import App, ComposeResult
@@ -24,13 +23,14 @@ from textual.widgets.option_list import Option
 
 from ox import plot
 from ox.builtins.summary import PanelPair, tui_panels
-from ox.cli import err_console, load_log
 from ox.config import log_argument
 from ox.data import TrainingLog, TrainingSession
 from ox.editor import editor_command
-from ox.plugins import LOAD_WARNINGS, PLUGINS, USER_PLUGINS, PluginContext
-from ox.render import brief_renderable, full_renderable
+from ox.load import LoadedLog, LoadError, load_log
+from ox.render import brief_renderable, full_renderable, issue_counts
 from ox.session_view import notes_renderable, session_renderable
+
+err_console = Console(stderr=True)
 
 PANEL_ROWS = 4  # a panel's border and two lines
 MIN_SESSIONS_ROWS = 6
@@ -286,22 +286,13 @@ class OxApp(App):
 
     SCROLL_LINES = 3
 
-    def __init__(
-        self,
-        file: Path,
-        log: TrainingLog,
-        db: sqlite3.Connection,
-        ctx: PluginContext,
-        today: date | None = None,
-    ):
+    def __init__(self, loaded: LoadedLog, today: date | None = None):
         """`today` is passed to the panels' plugins (for tests)."""
         super().__init__()
-        self.file = file
-        self.ox_log, self.db, self.ctx = log, db, ctx
+        self.loaded = loaded
         self.today = today
-        self.root = file.resolve().parent
+        self.root = loaded.file.resolve().parent
         self.panels: list[PanelPair] = []
-        self.load_warnings = list(LOAD_WARNINGS)
         self.config_warnings: list[str] = []
         self.plot_width = plot_width(80)
         self.selection: int | None = None
@@ -311,13 +302,13 @@ class OxApp(App):
         self.reload_error: str | None = None
         self.message: str | None = None
         self.loaded_at = datetime.now()
-        self.mtimes = file_times(log.files)
+        self.mtimes = file_times(loaded.watched)
 
     def compose(self) -> ComposeResult:
         with Horizontal():
             with Vertical(id="column"):
                 yield VerticalScroll(id="panels", can_focus=False)
-                sessions = ordered_sessions(self.ox_log)
+                sessions = ordered_sessions(self.loaded.log)
                 box = SessionsBox(id="sessions-box")
                 box.border_title = "0 Sessions"
                 with box:
@@ -361,7 +352,7 @@ class OxApp(App):
         """
         self.plot_width = plot_width(self.size.width)
         with plot.default_width(self.plot_width):
-            self.panels, self.config_warnings = tui_panels(self.ctx, self.today)
+            self.panels, self.config_warnings = tui_panels(self.loaded.ctx, self.today)
 
     async def rerun_panels(self) -> None:
         """Run the panels again, keeping the selected one if it's still there."""
@@ -456,8 +447,8 @@ class OxApp(App):
                 lower.display = True
         elif target is not None:
             title = f"{target.date.isoformat()} {target.name or '(no name)'}"
-            upper.show(title, session_renderable(self.ox_log, target, self.root))
-            notes = notes_renderable(self.ox_log, target)
+            upper.show(title, session_renderable(self.loaded.log, target, self.root))
+            notes = notes_renderable(self.loaded.log, target)
             if notes is not None:
                 lower.show("Notes", notes)
                 lower.display = True
@@ -521,7 +512,7 @@ class OxApp(App):
     # Reloading
 
     async def check_for_changes(self) -> None:
-        """Reload if a file the log was read from changed or went missing."""
+        """Reload if a file the log needs changed, appeared or went missing."""
         if file_times(self.mtimes) != self.mtimes:
             await self.reload()
 
@@ -533,19 +524,16 @@ class OxApp(App):
         retried until a file changes again.
         """
         self.load_count += 1
-        registry = dict(PLUGINS), set(USER_PLUGINS), list(LOAD_WARNINGS)
         try:
-            log, db, ctx = load_log(self.file)
+            loaded = load_log(self.loaded.file)
         except Exception as e:
-            restore_plugins(*registry)  # the panels still run on the old log
             self.mtimes = file_times(self.mtimes)
             self.reload_error = str(e) or type(e).__name__
             self.update_status()
             return
-        self.db.close()
-        self.ox_log, self.db, self.ctx = log, db, ctx
-        self.load_warnings = list(LOAD_WARNINGS)
-        self.mtimes = file_times(log.files)
+        self.loaded.db.close()
+        self.loaded = loaded
+        self.mtimes = file_times(loaded.watched)
         self.reload_error = None
         self.loaded_at = datetime.now()
 
@@ -560,7 +548,7 @@ class OxApp(App):
         whether it's still there. If not, the highlight stays at its position."""
         sessions = self.query_one(SessionList)
         old, old_index = sessions.session, sessions.highlighted
-        ordered = ordered_sessions(self.ox_log)
+        ordered = ordered_sessions(self.loaded.log)
         sessions.set_options(SessionItem(s) for s in ordered)
         self.query_one("#empty").display = not ordered
         if not ordered:
@@ -601,7 +589,7 @@ class OxApp(App):
         if session is not None and session.file is not None:
             file, line = session.file, session.line or 1
         else:
-            file, line = self.file.resolve(), 1
+            file, line = self.loaded.file.resolve(), 1
         try:
             argv = editor_command(os.environ, file, line)
         except ValueError as e:
@@ -634,8 +622,8 @@ class OxApp(App):
     def status_text(self) -> Text:
         """The most urgent message for the status line, or an empty line.
 
-        A failed reload, then a message from `e`, hide the rest: the parse
-        errors, and the first warning about the plugins and `summary`'s config.
+        A failed reload, then a message from `e`, hide the rest: how
+        many issues the log has, and the first warning about `summary`'s config.
         """
         if self.reload_error is not None:
             at = self.loaded_at.strftime("%H:%M:%S")
@@ -646,9 +634,9 @@ class OxApp(App):
         if self.message is not None:
             return Text(self.message)
         parts = []
-        if n := len(self.ox_log.diagnostics):
-            parts.append(f"{n} parse error(s): run 'ox {log_argument(self.file)} lint'")
-        if warnings := self.load_warnings + self.config_warnings:
+        if counts := issue_counts(self.loaded.issues):
+            parts.append(f"{counts} Run 'ox {log_argument(self.loaded.file)} lint'.")
+        if warnings := self.config_warnings:
             more = f" (+{len(warnings) - 1} more)" if len(warnings) > 1 else ""
             parts.append(warnings[0] + more)
         return Text(" · ".join(parts), style="yellow")
@@ -660,18 +648,7 @@ class OxApp(App):
         self.exit(return_code=0)
 
     def on_unmount(self) -> None:
-        self.db.close()
-
-
-def restore_plugins(
-    plugins: dict[str, dict], user_plugins: set[str], warnings: list[str]
-) -> None:
-    """Put the plugin registry back as it was before a load that failed."""
-    PLUGINS.clear()
-    PLUGINS.update(plugins)
-    USER_PLUGINS.clear()
-    USER_PLUGINS.update(user_plugins)
-    LOAD_WARNINGS[:] = warnings
+        self.loaded.db.close()
 
 
 def file_times(paths) -> dict[Path, int | None]:
@@ -688,10 +665,11 @@ def file_times(paths) -> dict[Path, int | None]:
 def run(file: Path) -> int:
     """Load the log and run the TUI on it; return the exit code."""
     try:
-        log, db, ctx = load_log(file)
-    except Exception as e:
-        err_console.print(f"[red]✗[/red] Error loading file: {e}", style="red")
+        loaded = load_log(file)
+    except LoadError as e:
+        message = Text(f"✗ {e}", style="red")  # a Text's paths aren't restyled
+        err_console.print(message, soft_wrap=True)
         return 1
-    app = OxApp(file, log, db, ctx)
+    app = OxApp(loaded)
     app.run()
     return app.return_code or 0

@@ -8,7 +8,7 @@ Testing philosophy:
 
 import pytest
 from datetime import date
-from ox.cli import parse_file
+from ox.load import parse_file
 
 
 class TestParseFile:
@@ -157,7 +157,7 @@ class TestIncludeDirective:
         assert len(log.sessions) == 3
 
     def test_cycle_detection(self, tmp_path):
-        """Circular includes emit diagnostic, no infinite loop."""
+        """Circular includes give a warning, no infinite loop."""
         a = tmp_path / "a.ox"
         b = tmp_path / "b.ox"
         a.write_text('2025-01-10 T pullups: BW 5x10\n@include "b.ox"\n')
@@ -166,9 +166,9 @@ class TestIncludeDirective:
         log = parse_file(a)
         # Both files' sessions should be present
         assert len(log.sessions) == 2
-        # Should have a circular include diagnostic
-        cycle_diags = [d for d in log.diagnostics if "Circular" in d.message]
-        assert len(cycle_diags) == 1
+        assert [(i.file, i.line, i.severity, i.message) for i in log.issues] == [
+            (b, 2, "warning", f"{a} is already loaded; this include is ignored")
+        ]
 
     def test_self_include(self, tmp_path):
         """Self-include detected and reported."""
@@ -177,18 +177,21 @@ class TestIncludeDirective:
 
         log = parse_file(f)
         assert len(log.sessions) == 1
-        cycle_diags = [d for d in log.diagnostics if "Circular" in d.message]
-        assert len(cycle_diags) == 1
+        assert [i.message for i in log.issues] == [
+            f"{f} is already loaded; this include is ignored"
+        ]
 
     def test_missing_include(self, tmp_path):
-        """Missing include file emits diagnostic, other entries still parse."""
+        """Missing include file gives an issue, other entries still parse."""
         main = tmp_path / "main.ox"
         main.write_text('2025-01-10 T pullups: BW 5x10\n@include "nonexistent.ox"\n')
 
         log = parse_file(main)
         assert len(log.sessions) == 1
-        missing_diags = [d for d in log.diagnostics if "not found" in d.message]
-        assert len(missing_diags) == 1
+        missing = tmp_path / "nonexistent.ox"
+        assert [(i.line, i.severity, i.message) for i in log.issues] == [
+            (2, "error", f"can't read {missing}: no such file")
+        ]
 
     def test_relative_path_resolution(self, tmp_path):
         """Include paths resolve relative to the including file's directory."""
@@ -214,31 +217,31 @@ class TestMixedBWWeightProgressive:
         """
         from tree_sitter import Parser
         from ox.grammar import LANGUAGE
-        from ox.lint import collect_diagnostics
+        from ox.lint import collect_issues
 
         ox_content = "2025-01-10 T pullup: BW/BW/25lb/50lb 1/1/1/1\n"
         parser = Parser(LANGUAGE)
         tree = parser.parse(bytes(ox_content, encoding="utf-8"))
 
-        diagnostics = collect_diagnostics(tree)
-        assert len(diagnostics) == 0, f"Expected no diagnostics, got: {diagnostics}"
+        issues = collect_issues(tree)
+        assert len(issues) == 0, f"Expected no issues, got: {issues}"
 
     def test_grammar_accepts_bw_then_weight(self, tmp_path):
         """Grammar should accept a two-segment BW/weight progressive."""
         from tree_sitter import Parser
         from ox.grammar import LANGUAGE
-        from ox.lint import collect_diagnostics
+        from ox.lint import collect_issues
 
         ox_content = "2025-01-10 T pullup: BW/25lb 1/1\n"
         parser = Parser(LANGUAGE)
         tree = parser.parse(bytes(ox_content, encoding="utf-8"))
 
-        diagnostics = collect_diagnostics(tree)
-        assert len(diagnostics) == 0, f"Expected no diagnostics, got: {diagnostics}"
+        issues = collect_issues(tree)
+        assert len(issues) == 0, f"Expected no issues, got: {issues}"
 
     def test_parse_file_with_mixed_bw_weight(self, tmp_path):
         """End-to-end: file with mixed BW/weight progressive parses correctly."""
-        from ox.cli import parse_file
+        from ox.load import parse_file
 
         ox_file = tmp_path / "mixed_bw.ox"
         ox_file.write_text("2025-01-10 T pullup: BW/BW/25lb/50lb 1/1/1/1\n")
@@ -286,7 +289,7 @@ class TestStoredQueryRoundTrip:
     """End-to-end: parse a query_entry, load into DB, retrieve by name."""
 
     def test_stored_query_round_trip(self, log_with_query_file):
-        from ox.cli import parse_file
+        from ox.load import parse_file
         from ox.db import create_db
 
         log = parse_file(log_with_query_file)

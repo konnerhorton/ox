@@ -35,3 +35,8 @@ _Avoid_: main panel, detail pane
 **Lower pane**:
 The bottom part of the main pane when it's split, showing a panel's second command or a session's notes.
 _Avoid_: secondary panel, detail pane
+
+**Issue**:
+Something wrong in a log, shown with its file and line. It's an error when part of the log is left out because of it,
+and a warning when nothing is.
+_Avoid_: problem, diagnostic, parse error

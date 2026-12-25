@@ -11,32 +11,26 @@ from datetime import date
 from pathlib import Path
 
 from prompt_toolkit.completion import Completer
-from tree_sitter import Parser
 
 from ox.completion import (
     MovementLineCompleter,
     SessionNameCompleter,
 )
 from ox.data import Movement, TrainingLog, TrainingSession
-from ox.grammar import LANGUAGE
-from ox.lint import collect_diagnostics
-from ox.parse import process_node
+from ox.load import parse_text
 
 ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 MOVEMENT_EXAMPLE = "Expected a movement line, e.g. `squat: 185lb 5x5`"
 
 
-def _parse(text: str) -> tuple[list[str], list[TrainingSession]]:
-    """Diagnostic messages and sessions from parsing `text` as a log."""
-    tree = Parser(LANGUAGE).parse(text.encode("utf-8"))
-    messages = [d.message for d in collect_diagnostics(tree)]
-    sessions = [
-        result
-        for child in tree.root_node.children
-        if isinstance(result := process_node(child), TrainingSession)
-    ]
-    return messages, sessions
+def _read(text: str) -> tuple[list[str], list[TrainingSession]]:
+    """The issues' messages and the sessions in `text`, read as the loader reads
+    a file, so that whatever `add` accepts will load."""
+    parsed = parse_text(text)
+    entries = [p.entry for p in parsed.entries]
+    sessions = [e for e in entries if isinstance(e, TrainingSession)]
+    return [i.message for i in parsed.issues], sessions
 
 
 def _block(day: date, lines: list[str]) -> str:
@@ -83,7 +77,7 @@ def parse_date(text: str, today: date) -> date:
 
 def check_line(text: str, day: date) -> str | None:
     """The problem with a movement line, or None if it parses as one."""
-    messages, sessions = _parse(_block(day, [text.strip()]))
+    messages, sessions = _read(_block(day, [text.strip()]))
     if messages:
         return messages[0]
     session = sessions[0] if len(sessions) == 1 else None
@@ -102,7 +96,7 @@ def check_line(text: str, day: date) -> str | None:
 
 def check_srpe(text: str, day: date) -> str | None:
     """The problem with an sRPE value (`<rating> <duration> ["note"]`), or None."""
-    messages, _ = _parse(_block(day, [f"srpe: {text.strip()}"]))
+    messages, _ = _read(_block(day, [f"srpe: {text.strip()}"]))
     return messages[0] if messages else None
 
 
@@ -139,7 +133,7 @@ def build_session(
     if note.strip():
         body.append(f'note: "{note.strip()}"')
     body.extend(line.strip() for line in lines)
-    messages, sessions = _parse(_block(day, body))
+    messages, sessions = _read(_block(day, body))
     if messages or len(sessions) != 1:
         raise ValueError(messages[0] if messages else "Couldn't build the session")
     return sessions[0]
@@ -147,7 +141,7 @@ def build_session(
 
 def verify(text: str, session: TrainingSession) -> str | None:
     """The problem if `text` doesn't parse back to exactly `session`, or None."""
-    messages, sessions = _parse(text + "\n")
+    messages, sessions = _read(text + "\n")
     if messages:
         return messages[0]
     if sessions != [session]:

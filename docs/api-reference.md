@@ -8,7 +8,7 @@ icon: material/api
 
 ```python
 from pathlib import Path
-from ox.cli import parse_file
+from ox.load import parse_file
 
 log = parse_file(Path("training.ox"))
 
@@ -16,6 +16,20 @@ for session in log.sessions:
     print(f"{session.date}: {session.name}")
     for movement in session.movements:
         print(f"  {movement.name}: {movement.total_reps} reps")
+```
+
+`parse_file` reads the log and its includes. An entry with an error is left out, and `log.issues` says what and where.
+It raises `ox.load.LoadError` only when the file itself can't be read.
+
+`ox.load.load_log` loads everything the `ox` command does. It returns a `LoadedLog` with the parsed `log`, its SQLite
+database `db`, every issue in `issues` (those with plugins included), and the plugin context `ctx`:
+
+```python
+from ox.load import load_log
+from ox.plugins import run_command
+
+loaded = load_log(Path("training.ox"))
+table = run_command(loaded.ctx, "volume -m squat").result
 ```
 
 ## Data Structures
@@ -31,7 +45,7 @@ All are frozen dataclasses with `slots=True`.
 | `weigh_ins` | `tuple[WeighIn, ...]` |
 | `queries` | `tuple[StoredQuery, ...]` |
 | `movement_definitions` | `tuple[MovementDefinition, ...]` |
-| `diagnostics` | `tuple[Diagnostic, ...]` |
+| `issues` | `tuple[Issue, ...]` |
 
 **Properties:** `completed_sessions`, `planned_sessions`
 
@@ -113,16 +127,28 @@ Parsed from `@movement` blocks. Used by the LSP for name completion; queryable d
 | `sql` | `str` |
 | `date` | `datetime.date` |
 
-### Diagnostic
+### Issue
+
+Something wrong in a log: an error when part of the log is left out because of it, a warning when nothing is.
 
 | Attribute | Type |
 |---|---|
-| `line` | `int` |
-| `col` | `int` |
-| `end_line` | `int` |
-| `end_col` | `int` |
+| `file` | `Path \| None` |
+| `line`, `end_line` | `int`, counted from 1 |
+| `col`, `end_col` | `int`, in characters, counted from 0 (`lint` prints them from 1) |
 | `message` | `str` |
 | `severity` | `str` (`"error"` or `"warning"`) |
+| `left_out` | `tuple[int, int] \| None`, the first and last line of the entry left out |
+
+### PluginContext
+
+What a plugin gets as its first argument.
+
+| Attribute | Type |
+|---|---|
+| `db` | `sqlite3.Connection` |
+| `log` | `TrainingLog` |
+| `plugins` | `dict[str, dict]`, every plugin loaded with the log, by name |
 
 ## Working with Units
 
