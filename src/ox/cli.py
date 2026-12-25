@@ -20,7 +20,7 @@ from prompt_toolkit.key_binding import KeyBindings
 from ox import render
 from ox.add import run_add
 from ox.builtins.summary import startup_enabled, summary_report
-from ox.data import TrainingLog
+from ox.data import Issue, TrainingLog
 from ox.config import ConfigError, default_log, is_log_argument, log_argument
 from ox.completion import ReplCompleter, _session_name_index
 from ox.editor import editor_command, last_line, run_editor
@@ -74,7 +74,7 @@ def build_completer(log: TrainingLog, plugins: dict[str, dict]) -> ReplCompleter
 
 
 def print_load_summary(loaded: LoadedLog) -> None:
-    """Print the counts, user plugins and warnings after a load."""
+    """Print the counts, the user plugins and how many issues there are."""
     log = loaded.log
     err_console.print(
         f"[green]✓[/green] Loaded {len(log.completed_sessions)} completed, "
@@ -85,20 +85,9 @@ def print_load_summary(loaded: LoadedLog) -> None:
         err_console.print(
             f"[green]✓[/green] Loaded user plugins: {', '.join(loaded.user_plugins)}"
         )
-    print_load_warnings(loaded, blank_line=True)
-
-
-def print_load_warnings(
-    loaded: LoadedLog, parse_errors: bool = True, blank_line: bool = False
-) -> None:
-    """With `parse_errors`, print the parse-error count on stderr."""
-    if blank_line:
-        err_console.print()
-    if parse_errors and loaded.issues:
-        err_console.print(
-            f"[yellow]Warning: {len(loaded.issues)} parse error(s). "
-            "Run 'lint' for details.[/yellow]\n"
-        )
+    err_console.print()
+    if counts := render.issue_counts(loaded.issues):
+        _print_message(f"{counts} Run 'lint'.\n", "yellow")
 
 
 def make_add_ask(session: PromptSession):
@@ -147,9 +136,7 @@ def show_help():
         "  [green]tables[/green]             - Show available tables and views"
     )
     console.print("  [green]reload[/green]             - Reload the log file from disk")
-    console.print(
-        "  [green]lint[/green]               - Show parse errors in the log file"
-    )
+    console.print("  [green]lint[/green]               - List what's wrong in the log")
     console.print("  [green]help[/green]               - Show this help message")
     console.print("  [green]exit[/green] or [green]quit[/green]     - Exit the program")
     console.print()
@@ -270,20 +257,14 @@ def run_query(db: sqlite3.Connection, args: str) -> int:
     return USAGE
 
 
-def run_lint(log: TrainingLog) -> int:
-    """List the log's issues; fail if any is an error (warnings pass)."""
-    if not log.issues:
-        console.print("[green]No parse errors found.[/green]\n")
+def run_lint(issues: tuple[Issue, ...]) -> int:
+    """List the log's issues, one a line; fail if any is an error."""
+    if not issues:
+        console.print("[green]No issues found.[/green]")
         return OK
-    for d in log.issues:
-        prefix = "warning: " if d.severity == "warning" else ""
-        console.print(
-            f"Line {d.line}, col {d.col}: {prefix}{d.message}",
-            markup=False,
-            highlight=False,
-        )
-    console.print()
-    return FAILED if any(d.severity == "error" for d in log.issues) else OK
+    for issue in issues:
+        _print_plain(console, render.issue_line(issue))
+    return FAILED if any(i.severity == "error" for i in issues) else OK
 
 
 def run_add_command(state: Session, args: str) -> int:
@@ -326,7 +307,7 @@ def dispatch(state: Session, command: str, args: str) -> int:
     if command == "query":
         return run_query(state.loaded.db, args)
     if command == "lint":
-        return run_lint(state.loaded.log)
+        return run_lint(state.loaded.issues)
     if command == "add":
         return run_add_command(state, args)
     if command in SHELL_ONLY:
@@ -408,7 +389,8 @@ def run_once(file: Path, word: str, args: tuple[str, ...], hint: bool = False) -
     except LoadError as e:
         _print_message(f"✗ {e}", "red")
         return FAILED
-    print_load_warnings(loaded, parse_errors=command != "lint")
+    if command != "lint" and (counts := render.issue_counts(loaded.issues)):
+        _print_message(f"{counts} Run 'ox {log_argument(file)} lint'.", "yellow")
     arg_string = " ".join(args) if command == "query" else shlex.join(args)
     try:
         code = dispatch(Session(loaded), command, arg_string)
@@ -470,7 +452,14 @@ def run_edit(file: Path, args: tuple[str, ...]) -> int:
 
 def _print_message(text: str, style: str) -> None:
     """Print a message holding a path on stderr, without wrapping the path."""
-    err_console.print(text, style=style, markup=False, highlight=False, soft_wrap=True)
+    _print_plain(err_console, text, style)
+
+
+def _print_plain(out: Console, text: str, style: str | None = None) -> None:
+    """Print text as it is: not wrapped, and with no `:100:` made an emoji."""
+    out.print(
+        text, style=style, markup=False, emoji=False, highlight=False, soft_wrap=True
+    )
 
 
 def print_log_hint(word: str) -> None:
@@ -540,7 +529,7 @@ def cli(ctx, words):
                         `ox plugins` lists them, `<plugin> --help`
                         shows one's usage
       query SQL|NAME    run SQL, or a stored query by name
-      lint              list parse errors (exit 1 on an error)
+      lint              list what's wrong in the log (exit 1 on an error)
       tables [-h]       list tables and views (-h: with columns)
       plugins           list plugins
       add               add a session (prompts on the terminal)

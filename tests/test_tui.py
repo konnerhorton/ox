@@ -360,13 +360,16 @@ def test_reload_falls_back_to_the_same_position(tui_log):
     run_app(make_app(tui_log), body)
 
 
+ONE_ERROR = "1 error: parts of the log are left out."
+
+
 # AC 11
 def test_parse_errors_in_the_status_line(tmp_path):
     path = tmp_path / "log.ox"
     path.write_text("2026-01-01 T squat: 100kg 5x5\nthis is not ox\n")
 
     async def body(app, pilot):
-        assert status(app) == f"1 parse error(s): run 'ox {path} lint'"
+        assert status(app) == f"{ONE_ERROR} Run 'ox {path} lint'."
         assert len(list_items(app)) == 1
 
     run_app(make_app(path), body)
@@ -378,7 +381,7 @@ def test_parse_error_hint_keeps_the_dot_slash(tmp_path, monkeypatch):
     Path("training.txt").write_text("nonsense line\n")
 
     async def body(app, pilot):
-        assert "run 'ox ./training.txt lint'" in status(app)
+        assert "Run 'ox ./training.txt lint'." in status(app)
 
     run_app(make_app(Path("./training.txt")), body)
 
@@ -1068,10 +1071,10 @@ def test_config_warnings_in_the_status_line(tmp_path):
 
     async def body(app, pilot):
         assert status(app) == warning
-        # After the parse errors
+        # After the issues
         path.write_text(typo + "this is not ox\n")
         await app.reload()
-        assert status(app) == f"1 parse error(s): run 'ox {path} lint' · {warning}"
+        assert status(app) == f"{ONE_ERROR} Run 'ox {path} lint'. · {warning}"
         path.write_text("")
         await app.reload()
         assert status(app) == ""

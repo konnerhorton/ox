@@ -27,7 +27,7 @@ from ox.config import log_argument
 from ox.data import TrainingLog, TrainingSession
 from ox.editor import editor_command
 from ox.load import LoadedLog, LoadError, load_log
-from ox.render import brief_renderable, full_renderable
+from ox.render import brief_renderable, full_renderable, issue_counts
 from ox.session_view import notes_renderable, session_renderable
 
 err_console = Console(stderr=True)
@@ -622,8 +622,8 @@ class OxApp(App):
     def status_text(self) -> Text:
         """The most urgent message for the status line, or an empty line.
 
-        A failed reload, then a message from `e`, hide the rest: the parse
-        errors, and the first warning about the plugins and `summary`'s config.
+        A failed reload, then a message from `e`, hide the rest: how
+        many issues the log has, and the first warning about `summary`'s config.
         """
         if self.reload_error is not None:
             at = self.loaded_at.strftime("%H:%M:%S")
@@ -634,10 +634,8 @@ class OxApp(App):
         if self.message is not None:
             return Text(self.message)
         parts = []
-        if n := len(self.loaded.log.issues):
-            parts.append(
-                f"{n} parse error(s): run 'ox {log_argument(self.loaded.file)} lint'"
-            )
+        if counts := issue_counts(self.loaded.issues):
+            parts.append(f"{counts} Run 'ox {log_argument(self.loaded.file)} lint'.")
         if warnings := self.config_warnings:
             more = f" (+{len(warnings) - 1} more)" if len(warnings) > 1 else ""
             parts.append(warnings[0] + more)
@@ -669,9 +667,8 @@ def run(file: Path) -> int:
     try:
         loaded = load_log(file)
     except LoadError as e:
-        err_console.print(
-            f"✗ {e}", style="red", markup=False, highlight=False, soft_wrap=True
-        )
+        message = Text(f"✗ {e}", style="red")  # a Text's paths aren't restyled
+        err_console.print(message, soft_wrap=True)
         return 1
     app = OxApp(loaded)
     app.run()

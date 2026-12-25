@@ -377,31 +377,32 @@ class TestLintCommand:
     def test_lint_no_errors(self, simple_log_file):
         result = _invoke_repl(simple_log_file, ["lint"])
         assert result.exit_code == 0
-        assert "No parse errors found" in result.output
+        assert "No issues found." in result.output
 
     def test_lint_shows_errors(self, tmp_path):
         bad_file = tmp_path / "bad.ox"
         bad_file.write_text("2025-01-10 T bench-press: 135lbs 5x5\n")
         result = _invoke_repl(bad_file, ["lint"])
         assert result.exit_code == 0
-        assert "Line" in result.output
-        assert "Unknown unit `lbs`: use `lb`" in result.output
+        assert (
+            f"{bad_file}:1:30: Unknown unit `lbs`: use `lb` (line 1 left out)\n"
+            in result.output
+        )
 
     def test_lint_labels_warnings(self, tmp_path):
         log_file = tmp_path / "log.ox"
         log_file.write_text("2025-01-10 T run: 100m/200m 3x1\n")
         result = _invoke_repl(log_file, ["lint"])
-        assert "Line 1, col 18: warning: distance lists 2 values" in result.output
+        assert f"{log_file}:1:19: warning: distance lists 2 values" in result.output
 
     def test_load_warning_shown_when_errors(self, tmp_path):
         bad_file = tmp_path / "bad.ox"
         bad_file.write_text("2025-01-10 T bench-press: 135lbs 5x5\n")
         result = _invoke_repl(bad_file, [])
         assert result.exit_code == 0
-        assert "parse error" in result.output.lower()
-        assert "lint" in result.output
+        assert "left out. Run 'lint'." in result.output
 
     def test_no_load_warning_for_valid_file(self, simple_log_file):
         result = _invoke_repl(simple_log_file, [])
         assert result.exit_code == 0
-        assert "parse error" not in result.output.lower()
+        assert "Run 'lint'" not in result.output

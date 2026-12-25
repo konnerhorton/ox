@@ -1,10 +1,12 @@
 """How a plugin's result looks: in the REPL and one-shot commands, and in the TUI.
+And how a log's issues read, in `lint` and in the line that counts them.
 
 `render_result` prints one for the command line. In the TUI, `brief_renderable`
 is what a small panel shows and `full_renderable` what the main pane shows.
 """
 
 import textwrap
+from collections.abc import Sequence
 
 from rich import box
 from rich.cells import cell_len, set_cell_size
@@ -15,6 +17,7 @@ from rich.panel import Panel as RichPanel
 from rich.table import Table
 from rich.text import Text
 
+from ox.data import Issue
 from ox.plugins import (
     Panel,
     PanelsResult,
@@ -25,6 +28,28 @@ from ox.plugins import (
 )
 
 DEFAULT_TABLE_BOX = box.SIMPLE
+
+
+def issue_line(issue: Issue) -> str:
+    """An issue as `lint` prints it: where it is, what's wrong, what's left out."""
+    where = f"{issue.file}:{issue.line}:{issue.col + 1}"  # columns from 1, as editors
+    kind = "warning: " if issue.severity == "warning" else ""
+    text = f"{where}: {kind}{issue.message}"
+    if issue.left_out is None:
+        return text
+    first, last = issue.left_out
+    lines = f"line {first}" if first == last else f"lines {first}–{last}"
+    return f"{text} ({lines} left out)"
+
+
+def issue_counts(issues: Sequence[Issue]) -> str:
+    """How many issues there are, as a sentence, or "" with none."""
+    errors = sum(i.severity == "error" for i in issues)
+    counts = [(errors, "error"), (len(issues) - errors, "warning")]
+    text = ", ".join(f"{n} {word}{'s' * (n != 1)}" for n, word in counts if n)
+    if errors:
+        return f"{text}: parts of the log are left out."
+    return f"{text}." if text else ""
 
 
 def result_renderable(result, footer: bool = True) -> RenderableType | None:
