@@ -135,3 +135,10 @@ living doc and delete it here.
   `ox.sql_utils` converts only `kilogram` and `pound` (`_DB_UNITS`) and passes other numbers through unchanged. User
   plugins that call it are wrong the same way. Cover every unit the grammar takes, and fail on one it doesn't know.
   Trigger: none needed, it's a bug, though the author's log may only use kg and lb.
+
+- [ ] **#37 Compare a session with more than the last one in the TUI.** The main pane sets a session beside only the
+  latest earlier one of the same name (`session_renderable` in `session_view.py`). The author wants to look further
+  back: a configurable number of earlier sessions, 3 by default (2026-12-25). To settle: where the setting goes (the log,
+  per SPEC "CLI"), what the highlighting and `new`/`dropped` compare with, whether a movement missing from the last
+  session but in an older one is shown, what gives way at 80 columns, and whether `progress` follows. Trigger: none
+  needed, the author asked for it; the details are for its intent.
