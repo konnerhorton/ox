@@ -91,10 +91,7 @@ def print_load_summary(loaded: LoadedLog) -> None:
 def print_load_warnings(
     loaded: LoadedLog, parse_errors: bool = True, blank_line: bool = False
 ) -> None:
-    """Print user plugins that failed to load and, with `parse_errors`, the
-    parse-error count, on stderr."""
-    for warning in loaded.plugin_warnings:
-        err_console.print(warning, style="yellow", markup=False)
+    """With `parse_errors`, print the parse-error count on stderr."""
     if blank_line:
         err_console.print()
     if parse_errors and loaded.issues:

@@ -229,14 +229,12 @@ def test_parse_error_count_on_stderr(tmp_path):
     assert "parse error" not in result.stdout
 
 
-def test_load_warning_on_stderr(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
+def test_lint_shows_plugin_problems(tmp_path):
     path = tmp_path / "log.ox"
     path.write_text(CLEAN + '@plugin "nope" "{}"\n')
-    result = oneshot(path, "plugins")
-    assert result.exit_code == 0
-    assert "config for unknown plugin 'nope'" in result.stderr
-    assert "nope" not in result.stdout
+    result = oneshot(path, "lint")
+    assert result.exit_code == 1
+    assert "config for unknown plugin 'nope'" in result.stdout
 
 
 # AC 9

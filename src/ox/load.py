@@ -7,6 +7,7 @@ database. `parse_file` stops after the parsing, for scripts that need no more.
 import os
 import re
 import sqlite3
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -24,7 +25,7 @@ from ox.data import (
 )
 from ox.db import create_db
 from ox.grammar import LANGUAGE
-from ox.lint import BLOCK_END, BLOCK_START, DATE, collect_issues, plugin_issues
+from ox.lint import BLOCK_END, BLOCK_START, DATE, collect_issues
 from ox.parse import process_include_directive, process_node, process_plugin_directive
 from ox.plugins import PluginContext, load_plugins
 
@@ -43,7 +44,6 @@ class LoadedLog:
         db: The in-memory database built from it
         ctx: What a plugin command runs with: the log, the database and the plugins
         user_plugins: The names of the plugins the log's own files registered
-        plugin_warnings: Problems found while loading the plugins, one line each
     """
 
     file: Path
@@ -51,7 +51,6 @@ class LoadedLog:
     db: sqlite3.Connection
     ctx: PluginContext
     user_plugins: tuple[str, ...] = ()
-    plugin_warnings: tuple[str, ...] = ()
 
     @property
     def issues(self) -> tuple[Issue, ...]:
@@ -281,8 +280,7 @@ def parse_text(text: str, file: Path | None = None) -> ParsedText:
         if entry is not None:
             entries.append(Placed(entry, (first + 1, last + 1)))
 
-    checks = [*collect_issues(tree), *plugin_issues(tree)]
-    issues.extend(i for i in checks if i.line not in unreadable)
+    issues.extend(i for i in collect_issues(tree) if i.line not in unreadable)
     issues.sort(key=lambda i: (i.line, i.col))
     return ParsedText(
         entries=tuple(entries),
@@ -322,15 +320,11 @@ class _Loading:
         """The entries that are of `kind`, in load order."""
         return tuple(e for e in self.entries if isinstance(e, kind))
 
-    def sorted_issues(self) -> tuple[Issue, ...]:
-        """The issues in load order, and by line within a file."""
-        order = {file: i for i, file in enumerate(self.files)}
-        return tuple(
-            sorted(
-                self.issues,
-                key=lambda i: (order.get(i.file, len(order)), i.line, i.col),
-            )
-        )
+
+def _in_order(issues: Iterable[Issue], files: Iterable[Path]) -> tuple[Issue, ...]:
+    """The issues in the order the files were loaded, and by line within a file."""
+    order = {file: i for i, file in enumerate(files)}
+    return tuple(sorted(issues, key=lambda i: (order[i.file], i.line, i.col)))
 
 
 def _read_file(path: Path) -> str:
@@ -372,25 +366,14 @@ def _load_file(file: Path, loading: _Loading) -> None:
         path = _absolute(file.parent / include.path)
         if path in loading.files:
             message = f"{path} is already loaded; this include is ignored"
-            loading.issues.append(_at_line(include.line, file, message, "warning"))
+            loading.issues.append(
+                Issue.at_directive(file, include.line, message, "warning")
+            )
             continue
         try:
             _load_file(path, loading)
         except LoadError as e:
-            loading.issues.append(_at_line(include.line, file, str(e), "error"))
-
-
-def _at_line(line: int, file: Path, message: str, severity: str) -> Issue:
-    """An issue about what a directive names, at the directive's line."""
-    return Issue(
-        line=line,
-        col=0,
-        end_line=line,
-        end_col=0,
-        message=message,
-        severity=severity,
-        file=file,
-    )
+            loading.issues.append(Issue.at_directive(file, include.line, str(e)))
 
 
 def _absolute(path: Path) -> Path:
@@ -415,7 +398,7 @@ def parse_file(path: Path) -> TrainingLog:
     return TrainingLog(
         sessions=loading.of_type(TrainingSession),
         notes=loading.of_type(Note),
-        issues=loading.sorted_issues(),
+        issues=_in_order(loading.issues, loading.files),
         queries=loading.of_type(StoredQuery),
         weigh_ins=loading.of_type(WeighIn),
         plugin_directives=tuple(loading.plugin_directives),
@@ -432,7 +415,8 @@ def load_log(path: Path) -> LoadedLog:
     """
     log = parse_file(path)
     loaded = load_plugins(log.plugin_directives)
-    log = replace(log, plugin_configs=loaded.configs)
+    issues = _in_order([*log.issues, *loaded.issues], log.files)
+    log = replace(log, issues=issues, plugin_configs=loaded.configs)
     db = create_db(log)
     return LoadedLog(
         file=path,
@@ -440,5 +424,4 @@ def load_log(path: Path) -> LoadedLog:
         db=db,
         ctx=PluginContext(db=db, log=log, plugins=loaded.plugins),
         user_plugins=tuple(sorted(loaded.user)),
-        plugin_warnings=tuple(loaded.warnings),
     )

@@ -20,21 +20,18 @@ literal; load_plugins parses it and the plugin reads it with
 import ast
 import importlib.util
 import inspect
-import logging
 import shlex
 import sqlite3
+import traceback
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
-from types import ModuleType
 from typing import Literal
 
 from rich.text import Text
 
-from ox.data import PluginDirective, TrainingLog
+from ox.data import Issue, PluginDirective, TrainingLog
 from ox.sql_utils import parse_plugin_args, plugin_usage
-
-logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,13 +52,18 @@ class LoadedPlugins:
         plugins: Each plugin's descriptor, by name, the builtins included
         user: The names that came from the log's own plugin files
         configs: Each configured plugin's parsed config, by plugin name
-        warnings: Problems found, one line each
+        issues: What couldn't be loaded, each at its directive's line
     """
 
     plugins: dict[str, dict]
     user: set[str] = field(default_factory=set)
     configs: dict[str, object] = field(default_factory=dict)
-    warnings: list[str] = field(default_factory=list)
+    issues: list[Issue] = field(default_factory=list)
+
+    def error(self, directive: PluginDirective, message: str) -> None:
+        """Add an error at a directive's line."""
+        issue = Issue.at_directive(directive.file, directive.line, message)
+        self.issues.append(issue)
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,59 +214,66 @@ def run_command(
     return CommandOutcome(result=result, usage=usage)
 
 
-def _load_module_from_path(path: Path) -> ModuleType | None:
-    """Import a .py file as a module. Returns None on failure."""
-    spec = importlib.util.spec_from_file_location(path.stem, path)
-    if spec is None or spec.loader is None:
-        logger.warning("Could not load plugin: %s", path)
-        return None
-    module = importlib.util.module_from_spec(spec)
-    try:
-        spec.loader.exec_module(module)
-    except Exception:
-        logger.warning("Error loading plugin %s", path, exc_info=True)
-        return None
-    return module
+class PluginError(Exception):
+    """A plugin file can't be loaded. The message is a one-line reason."""
 
 
-def _one_descriptor(
-    descriptors: dict | list[dict], source: str, warnings: list[str]
-) -> dict | None:
-    """The one plugin a file's register() returned, or None if it isn't valid.
+def _one_descriptor(registered: object) -> dict:
+    """The one plugin that a file's register() returned.
 
     Args:
-        descriptors: A descriptor dict, or a list holding at most one
-        source: Where it came from, for warnings
-        warnings: Gets a line if there is more than one
+        registered: What it returned: a descriptor dict, or a list of one
+
+    Raises:
+        PluginError: It isn't exactly one valid plugin
     """
-    if isinstance(descriptors, dict):
-        descriptors = [descriptors]
-    if len(descriptors) > 1:
-        warnings.append(
-            f"{source} registers {len(descriptors)} plugins; a file may register "
-            "one. Not loaded."
+    descriptors = registered if isinstance(registered, list) else [registered]
+    if len(descriptors) != 1:
+        raise PluginError(
+            f"it registers {len(descriptors)} plugins; a file must register one"
         )
-        return None
-    if not descriptors:
-        return None
     desc = descriptors[0]
-    if not desc.get("name") or "fn" not in desc:
-        logger.warning("Skipping malformed plugin descriptor from %s: %s", source, desc)
-        return None
+    if not isinstance(desc, dict):
+        raise PluginError(f"register() returned {type(desc).__name__}, not a dict")
+    if not isinstance(desc.get("name"), str) or not desc["name"]:
+        raise PluginError("the plugin it registers has no name")
+    if not callable(desc.get("fn")):
+        raise PluginError("the plugin it registers has no function `fn`")
     return desc
 
 
-def _load_plugin_file(path: Path, warnings: list[str]) -> dict | None:
-    """Load a user plugin file and return the plugin it registers, if any."""
-    module = _load_module_from_path(path)
-    if module is None or not hasattr(module, "register"):
-        return None
+def _why(error: BaseException, path: Path) -> str:
+    """What a plugin file raised, on one line, with the line in the file."""
+    text = " ".join(str(error).split())
+    reason = f"{type(error).__name__}: {text}" if text else type(error).__name__
+    if isinstance(error, SyntaxError):
+        return reason  # it names the line itself
+    frames = traceback.extract_tb(error.__traceback__)
+    rows = [frame.lineno for frame in frames if frame.filename == str(path)]
+    return f"{reason} (line {rows[-1]})" if rows else reason
+
+
+def _load_plugin_file(path: Path) -> dict:
+    """Load a user plugin file and return the plugin it registers.
+
+    Raises:
+        PluginError: It's missing, it raises, or it doesn't register one plugin
+    """
+    if not path.exists():
+        raise PluginError("no such file")
+    if path.is_dir():
+        raise PluginError("it's a folder")
     try:
-        descriptors = module.register()
-    except Exception:
-        logger.warning("Error calling register() in %s", path, exc_info=True)
-        return None
-    return _one_descriptor(descriptors, str(path), warnings)
+        spec = importlib.util.spec_from_file_location(path.stem, path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        register = getattr(module, "register", None)
+        registered = register() if callable(register) else None
+    except (Exception, SystemExit) as e:
+        raise PluginError(_why(e, path)) from e
+    if not callable(register):
+        raise PluginError("it has no register() function")
+    return _one_descriptor(registered)
 
 
 # Nodes that may appear in a literal (ast.literal_eval's rules; `1+2j` is a BinOp)
@@ -316,51 +325,72 @@ def read_plugin_config(text: str) -> object:
     raise ValueError("not a Python literal")
 
 
-def _where(directive: PluginDirective) -> str:
-    """`<file>:<line>` for a directive, the file relative to the working directory."""
-    try:
-        file = directive.file.relative_to(Path.cwd())
-    except ValueError:
-        file = directive.file
-    return f"{file}:{directive.line}"
+NO_CONFIG = '@plugin "{}" does nothing: add a config, or a .py path to load a file'
 
 
-def _resolve_configs(
+def _load_files(directives: tuple[PluginDirective, ...], loaded: LoadedPlugins) -> dict:
+    """Load each plugin file into `loaded`; the first to register a name wins.
+
+    Returns:
+        For the index of each file directive that loaded, its plugin's name
+    """
+    names: dict[int, str] = {}
+    first: dict[str, PluginDirective] = {}
+    for i, d in enumerate(directives):
+        if not d.loads_file:
+            continue
+        path = (d.file.parent / d.target).resolve()
+        try:
+            desc = _load_plugin_file(path)
+        except PluginError as e:
+            loaded.error(d, f"can't load plugin {path}: {e}")
+            continue
+        name = desc["name"]
+        if name in first:
+            where = f"{first[name].file}:{first[name].line}"
+            loaded.error(d, f"plugin '{name}' is already defined at {where}")
+            continue
+        first[name] = d
+        names[i] = name
+        loaded.plugins[name] = desc  # a builtin may be replaced
+        loaded.user.add(name)
+    return names
+
+
+def _read_configs(
     directives: tuple[PluginDirective, ...],
-    file_names: dict[int, str | None],
+    names: dict[int, str],
     loaded: LoadedPlugins,
 ) -> None:
     """Read each directive's config into `loaded`; the first for a name wins.
 
     Args:
         directives: The log's plugin directives, in load order
-        file_names: For each file directive's index, the plugin its file
-            registered (None if it registered none)
-        loaded: The plugins, which gets the configs and any warnings
+        names: For the index of each file directive that loaded, its plugin's name
+        loaded: The plugins, which gets the configs and any issues
     """
     first: dict[str, PluginDirective] = {}
     for i, d in enumerate(directives):
-        if d.config is None:
-            continue
-        name = file_names[i] if d.loads_file else d.target
+        name = names.get(i) if d.loads_file else d.target
         if name is None:
-            continue  # the file failed to load; its failure already says so
+            continue  # the file didn't load, and that has its own issue
+        if d.config is None:
+            if not d.loads_file:
+                loaded.error(d, NO_CONFIG.format(name))
+            continue
+        if name not in loaded.plugins:
+            loaded.error(d, f"config for unknown plugin '{name}'")
+            continue
         if name in first:
-            loaded.warnings.append(
-                f"{_where(d)}: '{name}' is already configured at "
-                f"{_where(first[name])}; this config is ignored"
-            )
+            where = f"{first[name].file}:{first[name].line}"
+            message = f"'{name}' is already configured at {where}"
+            loaded.error(d, f"{message}; this config is ignored")
             continue
         first[name] = d
         try:
             loaded.configs[name] = read_plugin_config(d.config)
         except ValueError as e:
-            loaded.warnings.append(
-                f"{_where(d)}: config for '{name}' doesn't parse: {e}"
-            )
-    for name, d in first.items():
-        if name not in loaded.plugins:
-            loaded.warnings.append(f"{_where(d)}: config for unknown plugin '{name}'")
+            loaded.error(d, f"config for '{name}' doesn't parse: {e}")
 
 
 def builtin_plugins() -> dict[str, dict]:
@@ -392,7 +422,7 @@ def builtin_plugins() -> dict[str, dict]:
     )
     plugins = {}
     for module in modules:
-        desc = _one_descriptor(module.register(), module.__name__, [])
+        desc = _one_descriptor(module.register())
         plugins[desc["name"]] = desc
     return plugins
 
@@ -405,18 +435,6 @@ def load_plugins(directives: tuple[PluginDirective, ...] = ()) -> LoadedPlugins:
             resolved against the `.ox` file that holds its directive
     """
     loaded = LoadedPlugins(plugins=builtin_plugins())
-    file_names: dict[int, str | None] = {}
-    for i, d in enumerate(directives):
-        if not d.loads_file:
-            continue
-        path = (d.file.parent / d.target).resolve()
-        desc = _load_plugin_file(path, loaded.warnings)
-        file_names[i] = desc and desc["name"]
-        if desc is None:
-            continue
-        if desc["name"] in loaded.plugins:
-            logger.warning("Plugin '%s' redefined by %s", desc["name"], path)
-        loaded.plugins[desc["name"]] = desc
-        loaded.user.add(desc["name"])
-    _resolve_configs(directives, file_names, loaded)
+    names = _load_files(directives, loaded)
+    _read_configs(directives, names, loaded)
     return loaded

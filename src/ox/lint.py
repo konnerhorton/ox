@@ -356,11 +356,10 @@ def _node_issue(node, lines: list[str], message: str, severity: str):
 def plugin_issues(tree) -> list[Issue]:
     """Check `@plugin` directives: configs parse, names have one, once per name.
 
-    Names are checked within this file only: lint sees one file at a time and
-    doesn't run plugin files, so a name configured in two files, or on its
-    file's line and by name, is left to the REPL's load warnings.
+    Only for the language server, which sees one file at a time and doesn't run
+    plugin files. Loading a log makes its own checks, in `ox.plugins`.
     """
-    from ox.plugins import read_plugin_config
+    from ox.plugins import NO_CONFIG, read_plugin_config
 
     root = tree.root_node
     lines = root.text.decode("utf-8").split("\n")
@@ -383,8 +382,7 @@ def plugin_issues(tree) -> list[Issue]:
                     _node_issue(
                         target,
                         lines,
-                        f'@plugin "{name}" does nothing: add a config, '
-                        "or a .py path to load a file",
+                        NO_CONFIG.format(name),
                         "error",
                     )
                 )

@@ -638,7 +638,7 @@ class OxApp(App):
             parts.append(
                 f"{n} parse error(s): run 'ox {log_argument(self.loaded.file)} lint'"
             )
-        if warnings := [*self.loaded.plugin_warnings, *self.config_warnings]:
+        if warnings := self.config_warnings:
             more = f" (+{len(warnings) - 1} more)" if len(warnings) > 1 else ""
             parts.append(warnings[0] + more)
         return Text(" · ".join(parts), style="yellow")

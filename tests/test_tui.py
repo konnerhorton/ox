@@ -1068,10 +1068,6 @@ def test_config_warnings_in_the_status_line(tmp_path):
 
     async def body(app, pilot):
         assert status(app) == warning
-        # A load warning comes first
-        path.write_text(typo + '@plugin "nosuch" "{}"\n')
-        await app.reload()
-        assert status(app) == "log.ox:2: config for unknown plugin 'nosuch' (+1 more)"
         # After the parse errors
         path.write_text(typo + "this is not ox\n")
         await app.reload()
@@ -1081,9 +1077,7 @@ def test_config_warnings_in_the_status_line(tmp_path):
         assert status(app) == ""
 
     path.write_text(typo)
-    with pytest.MonkeyPatch.context() as patch:
-        patch.chdir(tmp_path)
-        run_app(make_app(path), body)
+    run_app(make_app(path), body)
 
 
 def test_failed_reload_hides_the_warnings(tmp_path, monkeypatch):

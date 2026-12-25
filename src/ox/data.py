@@ -38,6 +38,22 @@ class Issue:
     file: Optional[Path] = None
     left_out: Optional[tuple[int, int]] = None
 
+    @classmethod
+    def at_directive(
+        cls, file: Path, line: int, message: str, severity: str = "error"
+    ) -> "Issue":
+        """An issue about the file or plugin that a directive names. It's at the
+        directive's line, and names no lines left out."""
+        return cls(
+            line=line,
+            col=0,
+            end_line=line,
+            end_col=0,
+            message=message,
+            severity=severity,
+            file=file,
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class Note:
