@@ -97,7 +97,7 @@ $ ox lint
 - **At close:** the docs the intent lists; TODO #28 and #31 deleted.
 
 ### Decisions
-Numbered on from the intent's. 🟡 marks a detail not discussed in the intent review.
+Numbered on from the intent's. Approved in the spec review, 2026-12-25; 🟡 marks a detail that was first proposed here.
 
 13. **What a `LoadedLog` holds:** the main file, the parsed log, the database, the plugin registry, every issue, and the
     paths to watch. It hands out the `PluginContext`, which gains the registry. There is one list of issues, and the
@@ -193,5 +193,126 @@ Numbered on from the intent's. 🟡 marks a detail not discussed in the intent r
     doesn't import Textual.
 19. **Docs:** the API reference's first example runs as written.
 20. **LSP:** its tests pass with only the rename.
-21. **No regressions:** other existing tests pass, changed only for imports, the registry, and the messages and rules
+21. **Damage costs one entry:** for lines throughout the example logs, cutting a line in half, adding text to it,
+    opening a quote, dropping its colon, deleting it or blanking it leaves every other entry loaded as before. (Added
+    with the plan.)
+22. **No regressions:** other existing tests pass, changed only for imports, the registry, and the messages and rules
     above. Ruff passes.
+
+## Plan
+
+Eight build commits, each with every test file and `uv run ruff check src/ tests/` green. Steps 1–3 move and rename
+code, and the existing tests decide them (Sonnet, one session). Steps 4–8 change what loads and what's said (Opus, a new
+session). AC numbers refer to `## Spec`'s acceptance criteria.
+
+Facts for the build (checked 2026-12-25):
+- **Skipping bad top-level nodes isn't enough.** `node.has_error` picks out the damaged entry, and single-line entries
+  never harm their neighbours. But cutting a line short or dropping its colon made the parser take in the next session
+  as well in 91 of 395 cases, each inside a block that has its `@end`.
+- **Checking blocks one at a time fixes that.** After the unclosed blocks are blanked out, parse the file. If anything
+  has an error, parse each closed block by itself, blank out the bad ones and parse the file again. A prototype lost no
+  other entry in 1,652 damaged versions of the example logs. On the author's log it gives the same nodes as today, in
+  18 ms, or 43 ms with an error.
+- **Blank lines out, don't remove them,** so line numbers hold. A block parsed by itself needs its first row added back.
+- **`process_node` raises `AttributeError` on a node with an error** (`run: PT`), so skip those before calling it. On a
+  sound node it raises `ValueError` for values that don't exist.
+- **The LSP shares `collect_diagnostics`,** and its tests expect a repeated plugin config to be a warning. So the
+  `@plugin` checks in `lint.py` become a separate function: the LSP calls both, the loader only the text checks.
+- **`run_command` already takes the context,** so `summary` and the other builtins need no change in step 3.
+- **The unknown-command hint runs after the log is closed** (`cli()`, `src/ox/cli.py:745`) and reads `PLUGINS`. It has
+  to move into `run_once`, where the loaded log still is.
+- **`rich` wraps at the terminal's width.** Lines holding a path print with
+  `markup=False, highlight=False, soft_wrap=True`, as `_print_message` does.
+- **The suite takes about 25 seconds, nearly all of it `tests/test_tui.py`.** Run test files in a few `pytest` processes
+  at the same time, and run every file.
+
+Before step 1, write a script in the scratchpad that dumps the parsed entries and every database table for
+`examples/example.ox`, `examples/advanced.ox` and the author's log, and keep its output from this commit. Compare after
+each step (AC 1). Neither the script's output nor anything else from the author's log is committed.
+
+### 1. `log-loading: call a diagnostic an issue` (Sonnet)
+- `src/ox/data.py`: `Diagnostic` becomes `Issue`, and `TrainingLog.diagnostics` becomes `issues`.
+- `src/ox/lint.py`: `collect_diagnostics` becomes `collect_issues`, and `_plugin_diagnostics` becomes `plugin_issues`.
+- `src/ox/lsp.py` changes only its imports and uses: "diagnostic" is the LSP's own word for what it publishes.
+- Callers and tests, `tests/smoke.py` included. No printed text changes yet.
+
+### 2. `log-loading: move loading into ox.load` (Sonnet)
+- `src/ox/load.py` (new): `parse_file` and `load_log`, moved from `src/ox/cli.py:95–272`. The 8-tuples become a private
+  dataclass that a file's result is added to.
+- `LoadedLog` (frozen): `file`, `log`, `db`, `ctx`, and `issues`, which is the log's. `load_log` returns it.
+- `src/ox/cli.py`: `Session` holds a `LoadedLog` and its `add` prompt session. `src/ox/tui.py`: `OxApp` takes one too,
+  and has its own error console, so it no longer imports `ox.cli`.
+- Tests: imports in the test files that use `parse_file` or `load_log`; `tests/test_load.py` (new) with AC 18.
+
+### 3. `log-loading: keep the plugin registry on the loaded log` (Sonnet)
+- `src/ox/plugins.py`: `PLUGINS`, `USER_PLUGINS` and `LOAD_WARNINGS` go. `load_plugins(directives)` returns the plugins
+  by name, which of them are the user's, the configs, and the warnings. `builtin_plugins()` returns only the builtins.
+  `PluginContext` gains `plugins`, last and empty by default, and `run_command` reads it.
+- `src/ox/load.py`: `LoadedLog` gains `user_plugins` and `plugin_warnings` (until step 6).
+- `src/ox/cli.py`: `known_command`, `build_completer`, the load messages, `show_plugin_list`, `dispatch` and
+  `print_startup_summary` read the loaded log. The unknown-command hint moves into `run_once`.
+- `src/ox/tui.py`: `restore_plugins` and the code around it go.
+- Tests: AC 11, AC 17, and AC 12's old plugin still running after a failed reload, in the REPL and the TUI.
+  `tests/test_plugins.py` checks what `load_plugins` returns. Files that only look up a builtin use `builtin_plugins()`
+  or their context's `plugins`.
+
+### 4. `log-loading: leave out entries with errors` (Opus)
+- `src/ox/data.py`: `Issue` gains `file` and `left_out`, the first and last line left out, or None.
+- `src/ox/load.py`: `parse_text(text, file=None)` gives the entries, the include and plugin directives, and the issues:
+  1. Find unclosed blocks by line (decision 16) and blank them out.
+  2. Parse, and check the closed blocks one at a time if anything has an error (Facts).
+  3. Report each bad node with its lines. A `ValueError` from `process_node` is an error at the entry's first line,
+     `Can't read this entry: <reason>`.
+- `parse_file` then drops repeated queries and definitions in load order. It knows where each one was, so the data
+  structures don't gain a location.
+- `src/ox/parse.py`: a tag repeated in one definition is dropped.
+- `src/ox/lint.py`: every column counts characters.
+- `src/ox/add.py`: `_parse` goes, and `parse_text` takes its place.
+- Tests: AC 2–7 and AC 21 in `tests/test_load.py`, AC 15 in `tests/test_cli_add.py`, and `add` refusing a line whose
+  value doesn't exist in `tests/test_add.py`. AC 21 takes a sample of lines, to stay within a few seconds. Existing
+  tests that expected a guessed value change.
+
+### 5. `log-loading: report files that can't be read` (Opus)
+- `src/ox/load.py`: `LoadError`, raised for the main file: `can't read <path>: <reason>`. For an include the same reason
+  is an error at its `@include` line, and a file already loaded is a warning there.
+- `src/ox/cli.py`, `src/ox/tui.py`: at the start they catch `LoadError` only, so a bug in ox shows its traceback. A
+  reload catches everything, to keep the old log.
+- Tests: AC 8, AC 9 and the rest of AC 12. `tests/test_integration.py`'s circular and missing include tests change.
+
+### 6. `log-loading: report plugin problems as issues` (Opus)
+- `src/ox/plugins.py`: `load_plugins` returns issues, at the directive's line, for each plugin row of decision 14. The
+  first plugin file to register a name wins, and replacing a builtin says nothing. The `logging` calls go.
+- `src/ox/load.py`: adds them to the log's issues and sorts the whole list by load order and line. `plugin_warnings`
+  goes.
+- `src/ox/lint.py`: the text checks and `plugin_issues` separate, and only the LSP calls both (AC 20).
+- Tests: AC 10 in `tests/test_plugins.py`.
+
+### 7. `log-loading: say what was left out` (Opus)
+- `src/ox/render.py`: `issue_line(issue)` for `lint`, and `issue_counts(issues)` for decision 19's text without the
+  command to run, which each caller adds.
+- `src/ox/cli.py`: `run_lint`, the load messages and the one-shot warning. `src/ox/tui.py`: the status line shows the
+  counts, then the first `summary` config warning.
+- Tests: AC 13 and AC 14, in `tests/test_lint.py`, `tests/test_cli_oneshot.py` and `tests/test_tui.py`.
+
+### 8. `log-loading: watch missing includes and plugin files` (Opus)
+- `src/ox/load.py`: `LoadedLog.watched`, every file read or tried, plugin files included. `src/ox/tui.py` polls it in
+  place of `log.files`; `file_times` already copes with a missing file.
+- Tests: AC 16 in `tests/test_tui.py`.
+- Close-out:
+  - `docs/api-reference.md`: the import (AC 19), `issues`, `PluginContext.plugins`. `docs/cli-reference.md`: `lint`, the
+    messages, exit codes, what the TUI watches. `docs/plugins.md`: which config or plugin file wins, and where problems
+    show. `docs/editor-support.md`: what `ox lint` finds that the editor doesn't.
+  - `CHANGELOG.md` Unreleased: entries with errors are left out, one mistake no longer stops the log loading, `lint`'s
+    new format, and **Changed:** the `parse_file` import, the first of two plugin files with one name wins.
+  - `STATUS.md`: loading under Done, Next starting at `quick-add`. Last checkpoint: 3, four units back, so suggest one.
+  - `CLAUDE.md`: `load.py` in the project structure; the note that `PLUGINS` is a global registry goes.
+  - `docs/work/TODO.md`: delete #28 and #31.
+  - `SPEC.md` "Loading" and "CLI": check them against what was built. The spec commit already changed them.
+  - Claude's memory: the note on loading the author's log from a script names `ox.cli.load_log`.
+
+### Verification
+After step 8, run every test file and Ruff, and compare the dumps (AC 1). Then, on a scratch copy of
+`examples/advanced.ox` with an include and a plugin file, make one mistake of each kind in decision 14 and read the
+output in a real terminal: `ox <file> lint`, `ox <file> volume -m squat`, the REPL's load lines and `reload`, and `ox
+<file> tui` at 80 columns, creating the missing include while it's open. Last, `ox lint` on the author's log should
+print `No issues found.`

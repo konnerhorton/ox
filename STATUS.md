@@ -1,5 +1,9 @@
 # Status
 
+**In progress:** `log-loading` (TODO #31), on the branch of that name. Its intent, spec and plan are approved and
+committed; no code has changed. First: write the comparison script described above the plan's step 1 and save its output,
+then build steps 1–3 (Sonnet). Steps 4–8 are for Opus, in a new session. See `docs/work/log-loading.md`.
+
 **Next,** in this order (agreed 2026-12-23):
 
 1. Log loading in its own module (TODO #31).
