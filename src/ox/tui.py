@@ -646,7 +646,7 @@ class OxApp(App):
         if self.message is not None:
             return Text(self.message)
         parts = []
-        if n := len(self.ox_log.diagnostics):
+        if n := len(self.ox_log.issues):
             parts.append(f"{n} parse error(s): run 'ox {log_argument(self.file)} lint'")
         if warnings := self.load_warnings + self.config_warnings:
             more = f" (+{len(warnings) - 1} more)" if len(warnings) > 1 else ""

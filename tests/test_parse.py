@@ -292,14 +292,14 @@ class TestProcessDetails:
 
 
 def _parse_str(content: str):
-    """Parse a raw .ox string and return (tree, syntax-error diagnostics)."""
+    """Parse a raw .ox string and return (tree, syntax-error issues)."""
     from tree_sitter import Parser
     from ox.grammar import LANGUAGE
-    from ox.lint import collect_diagnostics
+    from ox.lint import collect_issues
 
     parser = Parser(LANGUAGE)
     tree = parser.parse(bytes(content, encoding="utf-8"))
-    return tree, tuple(d for d in collect_diagnostics(tree) if d.severity == "error")
+    return tree, tuple(d for d in collect_issues(tree) if d.severity == "error")
 
 
 class TestDurationToken:
@@ -757,7 +757,7 @@ class TestSrpeParsing:
 
 
 class TestWeighInEntry:
-    """Grammar accepts weigh-in forms without producing diagnostics."""
+    """Grammar accepts weigh-in forms without producing issues."""
 
     @pytest.mark.parametrize(
         "line",
@@ -775,7 +775,7 @@ class TestWeighInEntry:
 
 
 class TestBlockDirectives:
-    """Grammar accepts top-level @-directives without diagnostics.
+    """Grammar accepts top-level @-directives without issues.
 
     These aren't yet promoted to data structures, but the grammar must not reject them.
     """
@@ -918,7 +918,7 @@ class TestPluginDirective:
 
     def test_entry_after_multiline_config(self, tmp_path):
         log = self._parse(tmp_path, self.SRC)
-        assert log.diagnostics == ()
+        assert log.issues == ()
         assert [s.movements[0].name for s in log.sessions] == ["pullups"]
 
     def test_included_file(self, tmp_path):

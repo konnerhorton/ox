@@ -8,7 +8,7 @@ from pygls.lsp.server import LanguageServer
 from tree_sitter import Parser
 
 from ox.grammar import LANGUAGE
-from ox.lint import collect_diagnostics as _collect_diagnostics
+from ox.lint import collect_issues
 
 server = LanguageServer(name="ox-lsp", version="0.1.0")
 
@@ -24,7 +24,7 @@ _SEVERITY = {
 def get_diagnostics(text: str) -> list[lsp.Diagnostic]:
     """Parse text and return diagnostics for any errors and warnings."""
     tree = _parser.parse(bytes(text, encoding="utf-8"))
-    ox_diagnostics = _collect_diagnostics(tree)
+    issues = collect_issues(tree)
     return [
         lsp.Diagnostic(
             range=lsp.Range(
@@ -35,7 +35,7 @@ def get_diagnostics(text: str) -> list[lsp.Diagnostic]:
             severity=_SEVERITY[d.severity],
             source="ox",
         )
-        for d in ox_diagnostics
+        for d in issues
     ]
 
 

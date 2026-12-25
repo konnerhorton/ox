@@ -19,7 +19,7 @@ from ox.completion import (
 )
 from ox.data import Movement, TrainingLog, TrainingSession
 from ox.grammar import LANGUAGE
-from ox.lint import collect_diagnostics
+from ox.lint import collect_issues
 from ox.parse import process_node
 
 ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -28,9 +28,9 @@ MOVEMENT_EXAMPLE = "Expected a movement line, e.g. `squat: 185lb 5x5`"
 
 
 def _parse(text: str) -> tuple[list[str], list[TrainingSession]]:
-    """Diagnostic messages and sessions from parsing `text` as a log."""
+    """Issue messages and sessions from parsing `text` as a log."""
     tree = Parser(LANGUAGE).parse(text.encode("utf-8"))
-    messages = [d.message for d in collect_diagnostics(tree)]
+    messages = [d.message for d in collect_issues(tree)]
     sessions = [
         result
         for child in tree.root_node.children

@@ -12,7 +12,7 @@ DATE_FORMAT = "%Y-%m-%d"
 
 
 @dataclass(frozen=True, slots=True)
-class Diagnostic:
+class Issue:
     line: int  # 1-based line number
     col: int  # 0-based column
     end_line: int
@@ -443,7 +443,7 @@ class TrainingLog:
 
     Attributes:
         sessions: Tuple of TrainingSession objects
-        diagnostics: Tuple of parse diagnostics (errors/warnings)
+        issues: Tuple of parse issues (errors/warnings)
         files: Absolute path of every file read: the log first, then its
             includes in load order (missing and circular includes left out)
     """
@@ -451,7 +451,7 @@ class TrainingLog:
     # TODO: Add attributes to docstring and improve description
     sessions: tuple[TrainingSession, ...]
     notes: tuple[Note, ...] = field(default_factory=tuple)
-    diagnostics: tuple[Diagnostic, ...] = field(default_factory=tuple)
+    issues: tuple[Issue, ...] = field(default_factory=tuple)
     queries: tuple[StoredQuery, ...] = field(default_factory=tuple)
     weigh_ins: tuple[WeighIn, ...] = field(default_factory=tuple)
     plugin_directives: tuple[PluginDirective, ...] = field(default_factory=tuple)

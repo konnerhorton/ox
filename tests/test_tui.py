@@ -260,7 +260,7 @@ def test_q_quits_with_zero(tui_log):
 def test_fixture_has_no_parse_errors(tui_log):
     log, db, _ = load_log(tui_log)
     db.close()
-    assert log.diagnostics == ()
+    assert log.issues == ()
 
 
 # AC 8

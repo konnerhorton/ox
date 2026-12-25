@@ -219,7 +219,7 @@ class TestFormatsPlugin:
             _session("2026-03-01", "emom PT2M"),
             _session("2026-03-02", '"tabata"'),
         )
-        assert ctx.log.diagnostics == ()
+        assert ctx.log.issues == ()
         sessions = sorted(ctx.log.sessions, key=lambda s: s.date)
         assert "format: emom PT2M\n" in sessions[0].to_ox()
         assert 'format: "tabata"\n' in sessions[1].to_ox()

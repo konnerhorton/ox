@@ -23,7 +23,7 @@ from ox.add import run_add
 from ox.builtins.summary import startup_enabled, summary_report
 from ox.parse import process_include_directive, process_plugin_directive, process_node
 from ox.data import (
-    Diagnostic,
+    Issue,
     MovementDefinition,
     Note,
     PluginDirective,
@@ -37,7 +37,7 @@ from ox.completion import ReplCompleter, _session_name_index
 from ox.db import create_db
 from ox.editor import editor_command, last_line, run_editor
 from ox.grammar import LANGUAGE
-from ox.lint import collect_diagnostics
+from ox.lint import collect_issues
 from ox.plugins import (
     LOAD_WARNINGS,
     PLUGINS,
@@ -99,7 +99,7 @@ def _parse_single_file(
     """Parse a single .ox file without resolving includes.
 
     Returns:
-        Tuple of (sessions, notes, queries, weigh_ins, diagnostics, include_paths, plugin_directives, movement_definitions)
+        Tuple of (sessions, notes, queries, weigh_ins, issues, include_paths, plugin_directives, movement_definitions)
     """
     with open(file_path, "r") as f:
         data = bytes(f.read(), encoding="utf-8")
@@ -133,13 +133,13 @@ def _parse_single_file(
         elif isinstance(result, MovementDefinition):
             movement_definitions.append(result)
 
-    diagnostics = list(collect_diagnostics(tree))
+    issues = list(collect_issues(tree))
     return (
         entries,
         log_notes,
         log_queries,
         log_weigh_ins,
-        diagnostics,
+        issues,
         include_paths,
         plugin_directives,
         movement_definitions,
@@ -154,13 +154,13 @@ def _load_recursive(
     """Recursively load a file and its includes with cycle detection.
 
     Returns:
-        Tuple of (sessions, notes, queries, weigh_ins, diagnostics, plugin_directives, movement_definitions, files)
+        Tuple of (sessions, notes, queries, weigh_ins, issues, plugin_directives, movement_definitions, files)
         where files are the absolute paths read, this one first, then its includes in load order
     """
     abs_path = file_path.resolve()
 
     if abs_path in visited:
-        diag = Diagnostic(
+        diag = Issue(
             line=1,
             col=0,
             end_line=1,
@@ -173,7 +173,7 @@ def _load_recursive(
     visited.add(abs_path)
 
     if not abs_path.exists():
-        diag = Diagnostic(
+        diag = Issue(
             line=1,
             col=0,
             end_line=1,
@@ -188,7 +188,7 @@ def _load_recursive(
         notes,
         queries,
         weigh_ins,
-        diagnostics,
+        issues,
         include_paths,
         plugin_directives,
         movement_definitions,
@@ -202,7 +202,7 @@ def _load_recursive(
             inc_notes,
             inc_queries,
             inc_weigh_ins,
-            inc_diagnostics,
+            inc_issues,
             inc_plugins,
             inc_defs,
             inc_files,
@@ -211,7 +211,7 @@ def _load_recursive(
         notes.extend(inc_notes)
         queries.extend(inc_queries)
         weigh_ins.extend(inc_weigh_ins)
-        diagnostics.extend(inc_diagnostics)
+        issues.extend(inc_issues)
         plugin_directives.extend(inc_plugins)
         movement_definitions.extend(inc_defs)
         files.extend(inc_files)
@@ -221,7 +221,7 @@ def _load_recursive(
         notes,
         queries,
         weigh_ins,
-        diagnostics,
+        issues,
         plugin_directives,
         movement_definitions,
         files,
@@ -246,7 +246,7 @@ def parse_file(file_path: Path) -> TrainingLog:
         notes,
         queries,
         weigh_ins,
-        diagnostics,
+        issues,
         plugin_directives,
         movement_definitions,
         files,
@@ -255,7 +255,7 @@ def parse_file(file_path: Path) -> TrainingLog:
     return TrainingLog(
         tuple(entries),
         tuple(notes),
-        tuple(diagnostics),
+        tuple(issues),
         tuple(queries),
         tuple(weigh_ins),
         tuple(plugin_directives),
@@ -295,9 +295,9 @@ def print_load_warnings(
         err_console.print(warning, style="yellow", markup=False)
     if blank_line:
         err_console.print()
-    if parse_errors and log.diagnostics:
+    if parse_errors and log.issues:
         err_console.print(
-            f"[yellow]Warning: {len(log.diagnostics)} parse error(s). "
+            f"[yellow]Warning: {len(log.issues)} parse error(s). "
             "Run 'lint' for details.[/yellow]\n"
         )
 
@@ -475,11 +475,11 @@ def run_query(db: sqlite3.Connection, args: str) -> int:
 
 
 def run_lint(log: TrainingLog) -> int:
-    """List the log's diagnostics; fail if any is an error (warnings pass)."""
-    if not log.diagnostics:
+    """List the log's issues; fail if any is an error (warnings pass)."""
+    if not log.issues:
         console.print("[green]No parse errors found.[/green]\n")
         return OK
-    for d in log.diagnostics:
+    for d in log.issues:
         prefix = "warning: " if d.severity == "warning" else ""
         console.print(
             f"Line {d.line}, col {d.col}: {prefix}{d.message}",
@@ -487,7 +487,7 @@ def run_lint(log: TrainingLog) -> int:
             highlight=False,
         )
     console.print()
-    return FAILED if any(d.severity == "error" for d in log.diagnostics) else OK
+    return FAILED if any(d.severity == "error" for d in log.issues) else OK
 
 
 def run_add_command(state: Session, args: str) -> int:

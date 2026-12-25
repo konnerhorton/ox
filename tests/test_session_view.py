@@ -53,7 +53,7 @@ def log(tmp_path):
     path = tmp_path / "log.ox"
     path.write_text(LOG)
     log = parse_file(path)
-    assert log.diagnostics == ()
+    assert log.issues == ()
     return log
 
 
