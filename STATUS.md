@@ -1,14 +1,9 @@
 # Status
 
-**In progress:** `log-loading` (TODO #31), on the branch of that name. Its intent, spec and plan are approved and
-committed; no code has changed. First: write the comparison script described above the plan's step 1 and save its output,
-then build steps 1–3 (Sonnet). Steps 4–8 are for Opus, in a new session. See `docs/work/log-loading.md`.
-
 **Next,** in this order (agreed 2026-12-23):
 
-1. Log loading in its own module (TODO #31).
-2. `quick-add`: one-line `ox add` and `ox last` (TODO #30).
-3. `retire-repl`: bare `ox` and `ox <file>` open the TUI when there's a terminal, the REPL code goes, SPEC "CLI"
+1. `quick-add`: one-line `ox add` and `ox last` (TODO #30).
+2. `retire-repl`: bare `ox` and `ox <file>` open the TUI when there's a terminal, the REPL code goes, SPEC "CLI"
    updated. Start it once the new TUI has been used for a while.
 
 Last checkpoint: 3, after repl-summary, 2026-11-25, `acb4910`.
@@ -27,6 +22,8 @@ Last checkpoint: 3, after repl-summary, 2026-11-25, `acb4910`.
 - **Format and parser:** tree-sitter grammar compiled into ox as `ox._grammar`; sessions, single-line
   entries, weigh-ins, notes, stored queries, `@include`, `@movement`, `@plugin`; weight, duration and
   distance as per-set fields; first-class `srpe:`; `to_ox()` round-trip.
+- **Loading:** `ox.load` turns a path into one `LoadedLog`, plugin registry included. An entry with an error is left
+  out whole and reported with its file and lines; only an unreadable main file fails a load (SPEC "Loading").
 - **Data and analysis:** in-memory SQLite layer; plugin system with builtins `volume`, `e1rm`, `weighin`, `srpe` (with
   `-o load`: this week's load against recent full weeks; Sunday–Saturday weeks; planned sessions not counted),
   `wendler531`, `formats` (checks `format:` against its vocabulary), `movements` (training frequency, short-term
@@ -44,8 +41,8 @@ Last checkpoint: 3, after repl-summary, 2026-11-25, `acb4910`.
   (SPEC "CLI"). With no file, the default log from `~/.config/ox/config.toml`; `ox edit` opens it in `$EDITOR`.
 - **TUI:** `ox <file> tui`, beside the REPL, arranged like lazygit: a left column of panels, each with a brief, above
   the sessions list; the main pane shows the selected panel in full with its second command below, or a session beside
-  the last of its name with its notes below. `e` opens `$VISUAL`/`$EDITOR` at the session; reloads when the log or an
-  include changes. Read-only.
+  the last of its name with its notes below. `e` opens `$VISUAL`/`$EDITOR` at the session; reloads when the log, an
+  include or a plugin file changes. Read-only.
 - **Editors:** LSP (diagnostics, completion, folding); VSCode extension on the Marketplace
   (`konnerhorton.ox-training-log`); micro plugin, installed by hand.
 - **Distribution:** on PyPI as `ox-train` (v0.6.1); a `v*` tag releases through

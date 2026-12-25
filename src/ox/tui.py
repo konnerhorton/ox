@@ -302,7 +302,7 @@ class OxApp(App):
         self.reload_error: str | None = None
         self.message: str | None = None
         self.loaded_at = datetime.now()
-        self.mtimes = file_times(loaded.log.files)
+        self.mtimes = file_times(loaded.watched)
 
     def compose(self) -> ComposeResult:
         with Horizontal():
@@ -512,7 +512,7 @@ class OxApp(App):
     # Reloading
 
     async def check_for_changes(self) -> None:
-        """Reload if a file the log was read from changed or went missing."""
+        """Reload if a file the log needs changed, appeared or went missing."""
         if file_times(self.mtimes) != self.mtimes:
             await self.reload()
 
@@ -533,7 +533,7 @@ class OxApp(App):
             return
         self.loaded.db.close()
         self.loaded = loaded
-        self.mtimes = file_times(loaded.log.files)
+        self.mtimes = file_times(loaded.watched)
         self.reload_error = None
         self.loaded_at = datetime.now()
 

@@ -83,7 +83,9 @@ uv tool install ox-train
 
 ### Features
 
-- **Diagnostics** — syntax errors (with a hint for common mistakes, the same as `lint`) and invalid `@include` paths
+- **Diagnostics** — syntax errors (with a hint for common mistakes, the same as `lint`) and invalid `@include` paths. The
+  editor checks one file as you type; [`ox lint`](cli-reference.md#lint) loads the whole log, so only it finds blocks
+  with a blank line inside, dates that don't exist, names defined twice, and plugin files that don't load
 - **Completions** — movement name autocomplete, populated from `@movement` blocks in the parsed log
 - **Folding** — collapse comment sections
 

@@ -617,7 +617,15 @@ resolved relative to the `.ox` file that contains the directive:
 @plugin "../shared/team_plugin.py"
 ```
 
-Plugins loaded via `@plugin` override built-ins with the same name.
+Plugins loaded via `@plugin` override built-ins with the same name. When two plugin files register the same name, the
+first one counts, in load order: a file's own directives, then each `@include`d file's.
+
+A plugin file that's missing, raises an error or doesn't register one plugin is left out, and the rest of the log
+loads. `ox lint` lists it at its `@plugin` line, with the reason:
+
+```
+/home/me/logs/training.ox:3:1: can't load plugin /home/me/logs/plugins/my_plugin.py: NameError: name 'x' is not defined (line 12)
+```
 
 ## Configuring a Plugin
 
@@ -644,12 +652,10 @@ The config is a Python literal (a dict, list, string, number, `True`/`False`/`No
 - What the keys mean is up to the plugin; its own docs list them.
 
 If a plugin is configured more than once, the first config wins, in load order: a file's own directives, then each
-`@include`d file's. The REPL warns about the configs it ignores; `lint` and the editor flag a name configured twice
-in the same file.
+`@include`d file's.
 
-A config that doesn't parse is an error in `lint` and the editor. When the log loads, that plugin is left
-unconfigured and the REPL prints a warning, so it still starts. It also warns about a config for a name no plugin
-registered. `@plugin "<name>"` with no config does nothing, and `lint` reports it.
+`ox lint` lists as errors the later configs, a config that doesn't parse, one for a name that no plugin has, and
+`@plugin "<name>"` with no config. The log still loads, without that config.
 
 A plugin reads its config with `ctx.log.plugin_config(name)`, which returns the parsed value, or `None` when the log
 doesn't configure that plugin:
@@ -668,7 +674,7 @@ Avoid naming a plugin the same as a built-in REPL command (`query`, `tables`, `r
 ## Writing a Plugin
 
 Export a `register()` function returning the plugin's descriptor, a dict. A file registers one plugin. (A list
-holding one descriptor also works; a file whose `register()` returns several isn't loaded, and the REPL says so.)
+holding one descriptor also works; a file whose `register()` returns several isn't loaded, and `ox lint` says so.)
 Each plugin function receives a `PluginContext` as its first argument and returns a `TableResult`, `TextResult`,
 `PlotResult` or `PanelsResult`. A `TableResult` may carry `warnings`, a tuple of strings, each printed in yellow above
 the table.

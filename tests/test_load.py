@@ -315,3 +315,16 @@ def test_damage_costs_one_entry(name, damage):
             first, last = placed.lines
             if not first <= row + 1 <= last:
                 assert placed.entry in left, (row + 1, placed.lines)  # in this order
+
+
+# AC 19
+def test_the_api_references_examples_run(tmp_path, monkeypatch, capsys):
+    doc = (EXAMPLES.parent / "docs" / "api-reference.md").read_text()
+    first, second = (b.split("```")[0] for b in doc.split("```python\n")[1:3])
+    monkeypatch.chdir(tmp_path)
+    Path("training.ox").write_text("2025-01-02 T squat: 80kg 3x5\n")
+    names: dict = {}
+    exec(first, names)
+    assert capsys.readouterr().out == "2025-01-02: None\n  squat: 15 reps\n"
+    exec(second, names)
+    assert names["table"].rows

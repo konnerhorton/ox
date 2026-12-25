@@ -291,6 +291,55 @@ def test_a_file_gone_missing_reloads(tui_log):
     run_app(make_app(tui_log), body)
 
 
+# docs/work/log-loading.md AC 16
+def test_a_missing_include_that_appears_reloads(tui_log):
+    include = tui_log.parent / "more.ox"
+    include.unlink()
+
+    async def body(app, pilot):
+        assert len(list_items(app)) == 4
+        assert status(app).startswith("1 error: ")
+        await app.check_for_changes()
+        assert app.load_count == 0
+        include.write_text(INCLUDE)
+        await app.check_for_changes()
+        await pilot.pause()
+        assert (app.load_count, len(list_items(app)), status(app)) == (1, 5, "")
+
+    run_app(make_app(tui_log), body)
+
+
+def test_a_plugin_file_that_changes_reloads(full_log):
+    plugin = full_log.parent / "mine.py"
+    plugin.write_text(USER_PLUGIN)
+    full_log.write_text('@plugin "mine.py"\n' + full_log.read_text())
+
+    async def body(app, pilot):
+        async def after(change) -> tuple[str, bool]:
+            count = app.load_count
+            change()
+            await app.check_for_changes()
+            await pilot.pause()
+            assert app.load_count == count + 1
+            return boxes(app)[0][1], status(app).startswith("1 error: ")
+
+        assert boxes(app)[0] == ("1 mine", "first\nsecond")
+        edited = USER_PLUGIN.replace("first", "other")  # the same size
+        assert await after(lambda: plugin.write_text(edited)) == (
+            "other\nsecond",
+            False,
+        )
+        gone = ("unknown plugin: mine", True)
+        assert await after(plugin.unlink) == gone
+        assert await after(lambda: plugin.write_text("oops(")) == gone
+        assert await after(lambda: plugin.write_text(USER_PLUGIN)) == (
+            "first\nsecond",
+            False,
+        )
+
+    run_app(make_app(with_panels(full_log, "['mine']")), body)
+
+
 # AC 9
 def test_failed_reload_keeps_the_last_good_log(tui_log, monkeypatch):
     import ox.tui

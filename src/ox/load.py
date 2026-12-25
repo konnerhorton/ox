@@ -44,6 +44,8 @@ class LoadedLog:
         db: The in-memory database built from it
         ctx: What a plugin command runs with: the log, the database and the plugins
         user_plugins: The names of the plugins the log's own files registered
+        watched: Every file read or tried, whose change could change the log:
+            the main file, its includes and its plugin files
     """
 
     file: Path
@@ -51,6 +53,7 @@ class LoadedLog:
     db: sqlite3.Connection
     ctx: PluginContext
     user_plugins: tuple[str, ...] = ()
+    watched: tuple[Path, ...] = ()
 
     @property
     def issues(self) -> tuple[Issue, ...]:
@@ -298,6 +301,7 @@ class _Loading:
     issues: list[Issue] = field(default_factory=list)
     plugin_directives: list[PluginDirective] = field(default_factory=list)
     files: list[Path] = field(default_factory=list)
+    unread: list[Path] = field(default_factory=list)
     defined: dict[tuple[str, str], str] = field(default_factory=dict)
     """Where each query and movement was defined, `<path>:<line>`, by kind and name."""
 
@@ -373,6 +377,7 @@ def _load_file(file: Path, loading: _Loading) -> None:
         try:
             _load_file(path, loading)
         except LoadError as e:
+            loading.unread.append(path)
             loading.issues.append(Issue.at_directive(file, include.line, str(e)))
 
 
@@ -380,6 +385,23 @@ def _absolute(path: Path) -> Path:
     """The absolute path with links followed. `Path.resolve` raises on a link to
     itself; this leaves that to the reading."""
     return Path(os.path.realpath(path))
+
+
+def _parse(path: Path) -> tuple[TrainingLog, list[Path]]:
+    """The log and its includes, parsed, and the includes that couldn't be read."""
+    loading = _Loading()
+    _load_file(_absolute(path), loading)
+    log = TrainingLog(
+        sessions=loading.of_type(TrainingSession),
+        notes=loading.of_type(Note),
+        issues=_in_order(loading.issues, loading.files),
+        queries=loading.of_type(StoredQuery),
+        weigh_ins=loading.of_type(WeighIn),
+        plugin_directives=tuple(loading.plugin_directives),
+        movement_definitions=loading.of_type(MovementDefinition),
+        files=tuple(loading.files),
+    )
+    return log, loading.unread
 
 
 def parse_file(path: Path) -> TrainingLog:
@@ -393,18 +415,7 @@ def parse_file(path: Path) -> TrainingLog:
     Raises:
         LoadError: The main file can't be read
     """
-    loading = _Loading()
-    _load_file(_absolute(path), loading)
-    return TrainingLog(
-        sessions=loading.of_type(TrainingSession),
-        notes=loading.of_type(Note),
-        issues=_in_order(loading.issues, loading.files),
-        queries=loading.of_type(StoredQuery),
-        weigh_ins=loading.of_type(WeighIn),
-        plugin_directives=tuple(loading.plugin_directives),
-        movement_definitions=loading.of_type(MovementDefinition),
-        files=tuple(loading.files),
-    )
+    return _parse(path)[0]
 
 
 def load_log(path: Path) -> LoadedLog:
@@ -413,7 +424,7 @@ def load_log(path: Path) -> LoadedLog:
     Raises:
         LoadError: The main file can't be read. Anything else wrong is an issue
     """
-    log = parse_file(path)
+    log, unread = _parse(path)
     loaded = load_plugins(log.plugin_directives)
     issues = _in_order([*log.issues, *loaded.issues], log.files)
     log = replace(log, issues=issues, plugin_configs=loaded.configs)
@@ -424,4 +435,5 @@ def load_log(path: Path) -> LoadedLog:
         db=db,
         ctx=PluginContext(db=db, log=log, plugins=loaded.plugins),
         user_plugins=tuple(sorted(loaded.user)),
+        watched=(*log.files, *unread, *loaded.files),
     )

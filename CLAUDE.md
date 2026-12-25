@@ -59,6 +59,7 @@ Where the layout isn't obvious from the file names:
 ```
 src/ox/
   parse.py      - Tree-sitter node → data structures (the core parser)
+  load.py       - A path → LoadedLog: units of text, includes, what's left out, plugins, the database
   sql_utils.py  - Helpers for plugins: parse_plugin_args, plugin_usage, weight_sql_expr, time_bin_expr,
                   time_window (--since/--until/--latest)
   plot.py       - Thin facade over plotext (scatter, multi_line, bar); returns PlotResult lines

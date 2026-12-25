@@ -18,6 +18,7 @@ literal; load_plugins parses it and the plugin reads it with
 """
 
 import ast
+import importlib.machinery
 import importlib.util
 import inspect
 import shlex
@@ -52,12 +53,14 @@ class LoadedPlugins:
         plugins: Each plugin's descriptor, by name, the builtins included
         user: The names that came from the log's own plugin files
         configs: Each configured plugin's parsed config, by plugin name
+        files: The path of every plugin file, those that didn't load included
         issues: What couldn't be loaded, each at its directive's line
     """
 
     plugins: dict[str, dict]
     user: set[str] = field(default_factory=set)
     configs: dict[str, object] = field(default_factory=dict)
+    files: list[Path] = field(default_factory=list)
     issues: list[Issue] = field(default_factory=list)
 
     def error(self, directive: PluginDirective, message: str) -> None:
@@ -253,6 +256,15 @@ def _why(error: BaseException, path: Path) -> str:
     return f"{reason} (line {rows[-1]})" if rows else reason
 
 
+class _UncachedLoader(importlib.machinery.SourceFileLoader):
+    """Compiles the file on every load. Python's cache misses an edit that keeps
+    the file's size within the same second, which a reload can come after."""
+
+    def get_code(self, fullname):
+        path = self.get_filename(fullname)
+        return self.source_to_code(self.get_data(path), path)
+
+
 def _load_plugin_file(path: Path) -> dict:
     """Load a user plugin file and return the plugin it registers.
 
@@ -264,7 +276,8 @@ def _load_plugin_file(path: Path) -> dict:
     if path.is_dir():
         raise PluginError("it's a folder")
     try:
-        spec = importlib.util.spec_from_file_location(path.stem, path)
+        loader = _UncachedLoader(path.stem, str(path))
+        spec = importlib.util.spec_from_loader(path.stem, loader)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         register = getattr(module, "register", None)
@@ -340,6 +353,7 @@ def _load_files(directives: tuple[PluginDirective, ...], loaded: LoadedPlugins) 
         if not d.loads_file:
             continue
         path = (d.file.parent / d.target).resolve()
+        loaded.files.append(path)
         try:
             desc = _load_plugin_file(path)
         except PluginError as e:
