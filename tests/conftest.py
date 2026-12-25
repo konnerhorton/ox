@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from ox.cli import parse_file
+from ox.load import parse_file
 from ox.db import create_db
 
 
@@ -126,7 +126,7 @@ def weigh_in_multi_scale_content():
 @pytest.fixture
 def weigh_in_multi_scale_db(weigh_in_multi_scale_content, tmp_path):
     """In-memory SQLite DB loaded from multi-scale weigh-in log."""
-    from ox.cli import parse_file
+    from ox.load import parse_file
     from ox.db import create_db
 
     f = tmp_path / "multi_scale.ox"

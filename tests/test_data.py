@@ -165,7 +165,7 @@ class TestMovement:
 
 def reparse_movement(line: str) -> Movement:
     """Parse a single movement line back into a Movement."""
-    from ox.cli import parse_file
+    from ox.load import parse_file
     import tempfile
 
     p = Path(tempfile.mktemp(suffix=".ox"))
@@ -499,7 +499,7 @@ class TestSessionSrpe:
 
     def test_round_trip(self):
         import tempfile
-        from ox.cli import parse_file
+        from ox.load import parse_file
 
         s = self._session(
             srpe_rating=8,

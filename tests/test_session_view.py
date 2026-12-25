@@ -4,7 +4,7 @@ import pytest
 from rich.console import Console, Group
 from rich.table import Table
 
-from ox.cli import parse_file
+from ox.load import parse_file
 from ox.session_view import CHANGED, notes_renderable, session_renderable
 
 LOG = """\

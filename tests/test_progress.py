@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 
 from ox.builtins.progress import pair_movements
-from ox.cli import load_log, parse_file, run_plugin
+from ox.cli import run_plugin
+from ox.load import load_log, parse_file
 from ox.plugins import PLUGINS, load_plugins
 from ox.sql_utils import parse_plugin_args
 
@@ -121,7 +122,7 @@ A = [("2026-11-01", "upper", "", "first session")]
 def make_ctx(tmp_path, body=FIXTURE):
     path = tmp_path / "log.ox"
     path.write_text(body)
-    _, _, ctx = load_log(path)
+    ctx = load_log(path).ctx
     return ctx
 
 
@@ -265,7 +266,7 @@ def test_bad_window_through_run_plugin(ctx, capsys):
 # AC 9
 @pytest.mark.parametrize("name", ["example.ox", "advanced.ox"])
 def test_examples(name):
-    _, _, ctx = load_log(EXAMPLES / name)
+    ctx = load_log(EXAMPLES / name).ctx
     result = PLUGINS["progress"]["fn"](ctx)
     assert result.columns == COLUMNS
 

@@ -12,7 +12,7 @@ from ox.builtins.wendler531 import (
     register,
     wendler531,
 )
-from ox.cli import parse_file
+from ox.load import parse_file
 from ox.plugins import PluginContext, TextResult
 from ox.sql_utils import parse_plugin_args
 

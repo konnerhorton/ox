@@ -4,13 +4,12 @@ import os
 import shlex
 import sqlite3
 import sys
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date
 from importlib.metadata import version as _pkg_version
 
 import click
 from pathlib import Path
-from tree_sitter import Parser
 from rich.console import Console
 from rich.table import Table
 from rich.text import Text
@@ -21,29 +20,16 @@ from prompt_toolkit.key_binding import KeyBindings
 from ox import render
 from ox.add import run_add
 from ox.builtins.summary import startup_enabled, summary_report
-from ox.parse import process_include_directive, process_plugin_directive, process_node
-from ox.data import (
-    Issue,
-    MovementDefinition,
-    Note,
-    PluginDirective,
-    StoredQuery,
-    TrainingLog,
-    TrainingSession,
-    WeighIn,
-)
+from ox.data import TrainingLog
 from ox.config import ConfigError, default_log, is_log_argument, log_argument
 from ox.completion import ReplCompleter, _session_name_index
-from ox.db import create_db
 from ox.editor import editor_command, last_line, run_editor
-from ox.grammar import LANGUAGE
-from ox.lint import collect_issues
+from ox.load import LoadedLog, load_log
 from ox.plugins import (
     LOAD_WARNINGS,
     PLUGINS,
     USER_PLUGINS,
     PluginContext,
-    load_plugins,
     run_command,
 )
 from ox.render import DEFAULT_TABLE_BOX
@@ -91,185 +77,6 @@ def build_completer(log: TrainingLog) -> ReplCompleter:
             (n, note) for n, note in _session_name_index(log) if note != "planned"
         ],
     )
-
-
-def _parse_single_file(
-    file_path: Path, parser: Parser
-) -> tuple[list, list, list, list, list, list[str], list[PluginDirective], list]:
-    """Parse a single .ox file without resolving includes.
-
-    Returns:
-        Tuple of (sessions, notes, queries, weigh_ins, issues, include_paths, plugin_directives, movement_definitions)
-    """
-    with open(file_path, "r") as f:
-        data = bytes(f.read(), encoding="utf-8")
-
-    tree = parser.parse(data)
-    root_node = tree.root_node
-
-    entries = []
-    log_notes = []
-    log_queries = []
-    log_weigh_ins = []
-    include_paths = []
-    plugin_directives = []
-    movement_definitions = []
-    for child in root_node.children:
-        if child.type == "include_directive":
-            include_paths.append(process_include_directive(child))
-            continue
-        if child.type == "plugin_directive":
-            plugin_directives.append(process_plugin_directive(child, file_path))
-            continue
-        result = process_node(child, file_path)
-        if isinstance(result, TrainingSession):
-            entries.append(result)
-        elif isinstance(result, Note):
-            log_notes.append(result)
-        elif isinstance(result, StoredQuery):
-            log_queries.append(result)
-        elif isinstance(result, WeighIn):
-            log_weigh_ins.append(result)
-        elif isinstance(result, MovementDefinition):
-            movement_definitions.append(result)
-
-    issues = list(collect_issues(tree))
-    return (
-        entries,
-        log_notes,
-        log_queries,
-        log_weigh_ins,
-        issues,
-        include_paths,
-        plugin_directives,
-        movement_definitions,
-    )
-
-
-def _load_recursive(
-    file_path: Path,
-    parser: Parser,
-    visited: set[Path],
-) -> tuple[list, list, list, list, list, list, list, list]:
-    """Recursively load a file and its includes with cycle detection.
-
-    Returns:
-        Tuple of (sessions, notes, queries, weigh_ins, issues, plugin_directives, movement_definitions, files)
-        where files are the absolute paths read, this one first, then its includes in load order
-    """
-    abs_path = file_path.resolve()
-
-    if abs_path in visited:
-        diag = Issue(
-            line=1,
-            col=0,
-            end_line=1,
-            end_col=0,
-            message=f"Circular include detected: {file_path}",
-            severity="warning",
-        )
-        return [], [], [], [], [diag], [], [], []
-
-    visited.add(abs_path)
-
-    if not abs_path.exists():
-        diag = Issue(
-            line=1,
-            col=0,
-            end_line=1,
-            end_col=0,
-            message=f"Included file not found: {file_path}",
-            severity="warning",
-        )
-        return [], [], [], [], [diag], [], [], []
-
-    (
-        entries,
-        notes,
-        queries,
-        weigh_ins,
-        issues,
-        include_paths,
-        plugin_directives,
-        movement_definitions,
-    ) = _parse_single_file(abs_path, parser)
-    files = [abs_path]
-
-    for inc_path in include_paths:
-        resolved = (abs_path.parent / inc_path).resolve()
-        (
-            inc_entries,
-            inc_notes,
-            inc_queries,
-            inc_weigh_ins,
-            inc_issues,
-            inc_plugins,
-            inc_defs,
-            inc_files,
-        ) = _load_recursive(Path(resolved), parser, visited)
-        entries.extend(inc_entries)
-        notes.extend(inc_notes)
-        queries.extend(inc_queries)
-        weigh_ins.extend(inc_weigh_ins)
-        issues.extend(inc_issues)
-        plugin_directives.extend(inc_plugins)
-        movement_definitions.extend(inc_defs)
-        files.extend(inc_files)
-
-    return (
-        entries,
-        notes,
-        queries,
-        weigh_ins,
-        issues,
-        plugin_directives,
-        movement_definitions,
-        files,
-    )
-
-
-def parse_file(file_path: Path) -> TrainingLog:
-    """Parse a training log file and return TrainingLog object.
-
-    Resolves @include directives recursively with cycle detection.
-
-    Args:
-        file_path: Path to the training log file
-
-    Returns:
-        TrainingLog object with parsed sessions
-    """
-    parser = Parser(LANGUAGE)
-
-    (
-        entries,
-        notes,
-        queries,
-        weigh_ins,
-        issues,
-        plugin_directives,
-        movement_definitions,
-        files,
-    ) = _load_recursive(file_path, parser, visited=set())
-
-    return TrainingLog(
-        tuple(entries),
-        tuple(notes),
-        tuple(issues),
-        tuple(queries),
-        tuple(weigh_ins),
-        tuple(plugin_directives),
-        tuple(movement_definitions),
-        files=tuple(files),
-    )
-
-
-def load_log(file: Path) -> tuple[TrainingLog, sqlite3.Connection, PluginContext]:
-    """Parse the log, build its database and load its plugins."""
-    log = parse_file(file)
-    log = replace(log, plugin_configs=load_plugins(log))
-    db = create_db(log)
-    return log, db, PluginContext(db=db, log=log)
 
 
 def print_load_summary(log: TrainingLog) -> None:
@@ -442,10 +249,7 @@ def show_tables(conn: sqlite3.Connection, headers: bool = False):
 class Session:
     """The loaded log a command runs against; the REPL replaces it on reload."""
 
-    file: Path
-    log: TrainingLog
-    db: sqlite3.Connection
-    ctx: PluginContext
+    loaded: LoadedLog
     add_session: PromptSession | None = None
 
 
@@ -498,14 +302,19 @@ def run_add_command(state: Session, args: str) -> int:
     if state.add_session is None:
         state.add_session = make_add_session()
     written = run_add(
-        state.log, state.file, make_add_ask(state.add_session), date.today(), _echo
+        state.loaded.log,
+        state.loaded.file,
+        make_add_ask(state.add_session),
+        date.today(),
+        _echo,
     )
     if written is None:
         console.print()
         return FAILED
     name = written.name or "session"
     console.print(
-        f"Added {written.date.isoformat()} {name} to {state.file}.\n", markup=False
+        f"Added {written.date.isoformat()} {name} to {state.loaded.file}.\n",
+        markup=False,
     )
     return OK
 
@@ -520,25 +329,25 @@ def dispatch(state: Session, command: str, args: str) -> int:
         show_plugin_list()
         return OK
     if command == "tables":
-        show_tables(state.db, headers="-h" in args.split())
+        show_tables(state.loaded.db, headers="-h" in args.split())
         return OK
     if command == "query":
-        return run_query(state.db, args)
+        return run_query(state.loaded.db, args)
     if command == "lint":
-        return run_lint(state.log)
+        return run_lint(state.loaded.log)
     if command == "add":
         return run_add_command(state, args)
     if command in SHELL_ONLY:
         err_console.print(
             f"{command} works only from the shell: "
-            f"ox {log_argument(state.file)} {command}",
+            f"ox {log_argument(state.loaded.file)} {command}",
             style="red",
             markup=False,
             soft_wrap=True,
         )
         return USAGE
     if command in PLUGINS:
-        return run_plugin(state.ctx, command, args)
+        return run_plugin(state.loaded.ctx, command, args)
     err_console.print(f"Unknown command: {command}", style="red", markup=False)
     return USAGE
 
@@ -546,13 +355,13 @@ def dispatch(state: Session, command: str, args: str) -> int:
 def reload_session(state: Session) -> bool:
     """Load the file again into `state`; on an error, keep the old log."""
     try:
-        log, db, ctx = load_log(state.file)
+        loaded = load_log(state.loaded.file)
     except Exception as e:
         err_console.print(f"[red]✗[/red] Error reloading file: {e}\n")
         return False
-    state.db.close()
-    state.log, state.db, state.ctx = log, db, ctx
-    print_load_summary(log)
+    state.loaded.db.close()
+    state.loaded = loaded
+    print_load_summary(loaded.log)
     return True
 
 
@@ -564,12 +373,12 @@ def print_startup_summary(state: Session) -> None:
     named `summary` runs as typed.
     """
     entry = PLUGINS.get("summary")
-    if entry is None or not startup_enabled(state.log):
+    if entry is None or not startup_enabled(state.loaded.log):
         return
     if entry["fn"] is not summary_report:
         dispatch(state, "summary", "")
         return
-    result = summary_report(state.ctx)
+    result = summary_report(state.loaded.ctx)
     if result.panels or result.warnings:
         render_result(result)
 
@@ -590,17 +399,16 @@ def run_once(file: Path, command: str, args: tuple[str, ...]) -> int:
         err_console.print("add needs a terminal", style="red")
         return FAILED
     try:
-        log, db, ctx = load_log(file)
+        loaded = load_log(file)
     except Exception as e:
         err_console.print(f"[red]✗[/red] Error loading file: {e}", style="red")
         return FAILED
-    print_load_warnings(log, parse_errors=command != "lint")
+    print_load_warnings(loaded.log, parse_errors=command != "lint")
     arg_string = " ".join(args) if command == "query" else shlex.join(args)
-    state = Session(file=file, log=log, db=db, ctx=ctx)
     try:
-        return dispatch(state, command, arg_string)
+        return dispatch(Session(loaded), command, arg_string)
     finally:
-        state.db.close()
+        loaded.db.close()
 
 
 def has_screen() -> bool:
@@ -753,14 +561,14 @@ def cli(ctx, words):
 
     try:
         err_console.print(f"[cyan]Loading {file}...[/cyan]")
-        log, db, plugin_ctx = load_log(file)
-        print_load_summary(log)
+        loaded = load_log(file)
+        print_load_summary(loaded.log)
     except Exception as e:
         err_console.print(f"[red]✗[/red] Error loading file: {e}", style="red")
         raise click.Abort()
 
-    state = Session(file=file, log=log, db=db, ctx=plugin_ctx)
-    session = PromptSession(completer=build_completer(log))
+    state = Session(loaded)
+    session = PromptSession(completer=build_completer(loaded.log))
     print_startup_summary(state)
 
     console.print("Type 'help' for commands, 'exit' to quit\n")
@@ -783,11 +591,11 @@ def cli(ctx, words):
             elif command == "reload":
                 err_console.print(f"[cyan]Reloading {file}...[/cyan]")
                 if reload_session(state):
-                    session.completer = build_completer(state.log)
+                    session.completer = build_completer(state.loaded.log)
             else:
                 code = dispatch(state, command, args)
                 if command == "add" and code == OK and reload_session(state):
-                    session.completer = build_completer(state.log)
+                    session.completer = build_completer(state.loaded.log)
                 elif not known_command(command):
                     console.print("Type 'help' for available commands")
 
@@ -796,7 +604,7 @@ def cli(ctx, words):
         except EOFError:
             break  # Ctrl+D exits
 
-    state.db.close()
+    state.loaded.db.close()
 
 
 if __name__ == "__main__":

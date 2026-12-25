@@ -287,13 +287,14 @@ def test_tui_needs_a_terminal(log_path):
 
 
 def test_tui_in_the_repl_dispatch(log_path):
-    from ox.cli import Session, load_log, dispatch
+    from ox.cli import Session, dispatch
+    from ox.load import load_log
 
-    log, db, ctx = load_log(log_path)
+    loaded = load_log(log_path)
     try:
-        code = dispatch(Session(file=log_path, log=log, db=db, ctx=ctx), "tui", "")
+        code = dispatch(Session(loaded), "tui", "")
     finally:
-        db.close()
+        loaded.db.close()
     assert code == 2
 
 

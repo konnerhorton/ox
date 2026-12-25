@@ -38,7 +38,7 @@ Status and what's next: `STATUS.md`.
   first rather than relying on an earlier load.
 - TUI tests (`tests/test_tui.py`) are sync and wrap `App.run_test()` in `asyncio.run` (no async test plugin).
   Textual's headless driver can't suspend, so tests that press `e` replace `OxApp.run_editor` with a fake. On
-  `App`, `log` is Textual's logger: the app keeps the training log as `ox_log`. Pass `OxApp` a `today`, which it
+  `App`, `log` is Textual's logger: the app keeps the `LoadedLog` as `loaded`. Pass `OxApp` a `today`, which it
   hands to the panels' plugins, or their windows count from the real date.
 - Tests never read the real `~/.config/ox/config.toml`: an autouse fixture in `tests/conftest.py` points
   `XDG_CONFIG_HOME` at an empty folder. A script outside pytest that runs `ox` with no file does read it.

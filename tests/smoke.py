@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 import ox.lsp  # noqa: F401  (the language server module imports cleanly)
-from ox.cli import parse_file
+from ox.load import parse_file
 
 log = parse_file(Path(sys.argv[1]))
 errors = [d for d in log.issues if d.severity == "error"]

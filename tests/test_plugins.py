@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from ox.cli import load_log, print_load_summary
+from ox.cli import print_load_summary
+from ox.load import load_log
 from ox.plugins import (
     LOAD_WARNINGS,
     PLUGINS,
@@ -135,6 +136,14 @@ def _load(tmp_path: Path, src: str, files: dict[str, str] | None = None):
     return load_log(log_file)
 
 
+def _load_ctx(*args):
+    return _load(*args).ctx
+
+
+def _load_log(*args):
+    return _load(*args).log
+
+
 class TestLoadFromLogDirectives:
     """Test @plugin directive discovery."""
 
@@ -202,7 +211,7 @@ class TestLoadPlugins:
     """Test the top-level load_plugins function."""
 
     def test_idempotent(self, tmp_path):
-        log, _, _ = _load(
+        log = _load_log(
             tmp_path, '@plugin "idem.py"\n', {"idem.py": _plugin_code("idem")}
         )
         assert "idem" in PLUGINS
@@ -211,7 +220,7 @@ class TestLoadPlugins:
 
     def test_clears_previous(self, tmp_path):
         """After removing a plugin file, reload should not keep stale entries."""
-        log, _, _ = _load(
+        log = _load_log(
             tmp_path, '@plugin "gone.py"\n', {"gone.py": _plugin_code("gone")}
         )
         assert "gone" in PLUGINS
@@ -228,7 +237,7 @@ class TestPluginConfig:
     """Configs from @plugin directives reach the plugin through ctx.log."""
 
     def test_config_on_file_line(self, tmp_path):
-        _, _, ctx = _load(
+        ctx = _load_ctx(
             tmp_path,
             '@plugin "fixture.py" "{\'a\': [1, 2]}"\n',
             {"fixture.py": _plugin_code("fixture")},
@@ -237,7 +246,7 @@ class TestPluginConfig:
         assert LOAD_WARNINGS == []
 
     def test_config_by_name(self, tmp_path):
-        _, _, ctx = _load(
+        ctx = _load_ctx(
             tmp_path,
             '@plugin "fixture.py"\n@plugin "fixture" "{\n  \'a\': [1, 2],  # c\n}"\n',
             {"fixture.py": _plugin_code("fixture")},
@@ -245,18 +254,18 @@ class TestPluginConfig:
         assert ctx.log.plugin_config("fixture") == {"a": [1, 2]}
 
     def test_unconfigured_is_none(self, tmp_path):
-        _, _, ctx = _load(
+        ctx = _load_ctx(
             tmp_path, '@plugin "fixture.py"\n', {"fixture.py": _plugin_code("fixture")}
         )
         assert ctx.log.plugin_config("fixture") is None
         assert ctx.log.plugin_config("volume") is None
 
     def test_builtin_by_name(self, tmp_path):
-        _, _, ctx = _load(tmp_path, '@plugin "volume" "{\'x\': 1}"\n')
+        ctx = _load_ctx(tmp_path, '@plugin "volume" "{\'x\': 1}"\n')
         assert ctx.log.plugin_config("volume") == {"x": 1}
 
     def test_config_in_include(self, tmp_path):
-        _, _, ctx = _load(
+        ctx = _load_ctx(
             tmp_path,
             '@include "sub/inc.ox"\n',
             {"sub/inc.ox": '@plugin "volume" "[1]"\n'},
@@ -265,7 +274,7 @@ class TestPluginConfig:
 
     def test_first_wins_same_file(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
-        _, _, ctx = _load(tmp_path, '@plugin "volume" "1"\n\n@plugin "volume" "2"\n')
+        ctx = _load_ctx(tmp_path, '@plugin "volume" "1"\n\n@plugin "volume" "2"\n')
         assert ctx.log.plugin_config("volume") == 1
         assert LOAD_WARNINGS == [
             "log.ox:3: 'volume' is already configured at log.ox:1; "
@@ -274,7 +283,7 @@ class TestPluginConfig:
 
     def test_first_wins_across_include(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
-        _, _, ctx = _load(
+        ctx = _load_ctx(
             tmp_path,
             '@plugin "volume" "1"\n@include "inc.ox"\n',
             {"inc.ox": '@plugin "volume" "2"\n'},
@@ -287,7 +296,7 @@ class TestPluginConfig:
 
     def test_first_wins_file_then_name(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
-        _, _, ctx = _load(
+        ctx = _load_ctx(
             tmp_path,
             '@plugin "fixture.py" "1"\n@plugin "fixture" "2"\n',
             {"fixture.py": _plugin_code("fixture")},
@@ -307,7 +316,7 @@ class TestPluginConfig:
     )
     def test_unparsable(self, tmp_path, monkeypatch, config, reason):
         monkeypatch.chdir(tmp_path)
-        _, _, ctx = _load(
+        ctx = _load_ctx(
             tmp_path,
             f'@plugin "volume" "{config}"\n2025-01-10 T pullups: BW 5x10\n',
         )
@@ -327,7 +336,7 @@ class TestPluginConfig:
 
     def test_load_summary_prints_warnings(self, tmp_path, monkeypatch, capsys):
         monkeypatch.chdir(tmp_path)
-        log, _, _ = _load(tmp_path, '@plugin "nope" "{}"\n')
+        log = _load_log(tmp_path, '@plugin "nope" "{}"\n')
         print_load_summary(log)
         out = capsys.readouterr().err
         lines = out.splitlines()

@@ -6,7 +6,8 @@ import pytest
 from prompt_toolkit.completion import CompleteEvent
 from prompt_toolkit.document import Document
 
-from ox.cli import REPL_COMMANDS, build_completer, parse_file
+from ox.cli import REPL_COMMANDS, build_completer
+from ox.load import parse_file
 from ox.add import last_movements, prefill_text
 from ox.data import MovementIndexEntry
 from ox.completion import (

@@ -508,7 +508,7 @@ def _parse_session(content: str):
     """Parse a .ox string and return its first TrainingSession."""
     import tempfile
     from pathlib import Path as _Path
-    from ox.cli import parse_file
+    from ox.load import parse_file
 
     f = _Path(tempfile.mktemp(suffix=".ox"))
     f.write_text(content)
@@ -809,7 +809,7 @@ class TestMovementDefinitionParsing:
     """Test that @movement blocks are parsed into MovementDefinition objects."""
 
     def _parse_log(self, tmp_path, src):
-        from ox.cli import parse_file
+        from ox.load import parse_file
 
         p = tmp_path / "log.ox"
         p.write_text(src)
@@ -853,21 +853,21 @@ class TestQueryEntryParsing:
     """Test that query_entry nodes are parsed into StoredQuery objects."""
 
     def test_stored_query_name(self, log_with_query_file):
-        from ox.cli import parse_file
+        from ox.load import parse_file
 
         log = parse_file(log_with_query_file)
         assert len(log.queries) == 1
         assert log.queries[0].name == "max-pullups"
 
     def test_stored_query_sql(self, log_with_query_file):
-        from ox.cli import parse_file
+        from ox.load import parse_file
 
         log = parse_file(log_with_query_file)
         assert "pullups" in log.queries[0].sql
 
     def test_stored_query_date(self, log_with_query_file):
         from datetime import date
-        from ox.cli import parse_file
+        from ox.load import parse_file
 
         log = parse_file(log_with_query_file)
         assert log.queries[0].date == date(2025, 1, 15)
@@ -891,7 +891,7 @@ class TestPluginDirective:
     )
 
     def _parse(self, tmp_path, src):
-        from ox.cli import parse_file
+        from ox.load import parse_file
 
         p = tmp_path / "log.ox"
         p.write_text(src)
@@ -938,7 +938,7 @@ class TestSessionSourceLocation:
     """Sessions carry the file and 1-based line they were parsed from (tui AC 14)."""
 
     def test_block_and_singleline(self, tmp_path):
-        from ox.cli import parse_file
+        from ox.load import parse_file
 
         p = tmp_path / "log.ox"
         p.write_text(

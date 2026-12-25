@@ -18,7 +18,7 @@ from rich.console import Console
 from rich.text import Text
 from textual import events
 
-from ox.cli import load_log
+from ox.load import load_log
 from ox.plugins import LOAD_WARNINGS, load_plugins
 from ox.tui import (
     OxApp,
@@ -96,8 +96,7 @@ OCT31 = date(2026, 10, 31)  # a Saturday
 
 
 def make_app(path: Path, today: date | None = OCT31) -> OxApp:
-    log, db, ctx = load_log(path)
-    app = OxApp(path, log, db, ctx, today=today)
+    app = OxApp(load_log(path), today=today)
     app.poll_interval = 3600  # tests call check_for_changes() themselves
     return app
 
@@ -186,7 +185,8 @@ def list_items(app: OxApp) -> list[SessionItem]:
 
 # AC 1
 def test_list_order_and_labels(tui_log):
-    log, db, _ = load_log(tui_log)
+    loaded = load_log(tui_log)
+    log, db = loaded.log, loaded.db
     db.close()
     got = [(s.date.isoformat(), s.name, s.completed) for s in ordered_sessions(log)]
     assert got == ORDER
@@ -258,7 +258,8 @@ def test_q_quits_with_zero(tui_log):
 
 
 def test_fixture_has_no_parse_errors(tui_log):
-    log, db, _ = load_log(tui_log)
+    loaded = load_log(tui_log)
+    log, db = loaded.log, loaded.db
     db.close()
     assert log.issues == ()
 

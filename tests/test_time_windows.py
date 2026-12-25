@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from ox import plot
-from ox.cli import load_log
+from ox.load import load_log
 from ox.plugins import PLUGINS, load_plugins
 from ox.sql_utils import (
     SINCE_PARAM,
@@ -51,7 +51,7 @@ def recorded_plots(monkeypatch):
 
 @cache
 def _ctx(log: str):
-    return load_log(ROOT / log)[2]
+    return load_log(ROOT / log).ctx
 
 
 def _run(log: str, plugin: str, args: str):
@@ -425,7 +425,7 @@ def _user_log(tmp_path: Path, plugin_file: str, code: str):
     (tmp_path / plugin_file).write_text(code)
     log = (ROOT / EXAMPLE).read_text()
     (tmp_path / "log.ox").write_text(f'@plugin "{plugin_file}"\n{log}')
-    return load_log(tmp_path / "log.ox")[2]
+    return load_log(tmp_path / "log.ox").ctx
 
 
 def _run_loaded(ctx, plugin: str, args: str):
@@ -503,7 +503,7 @@ def _latest_log(tmp_path, *days: str, extra: str = ""):
     path = tmp_path / "log.ox"
     config = "@plugin \"mix\" \"{'categories': {'strength': ['squat']}}\"\n\n"
     path.write_text(config + extra + "".join(_session(d) for d in days))
-    return load_log(path)[2]
+    return load_log(path).ctx
 
 
 def _run_oct31(ctx, plugin: str, args: str):

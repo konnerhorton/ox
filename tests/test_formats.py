@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 
 from ox.builtins.formats import formats_report
-from ox.cli import parse_file, run_plugin
+from ox.cli import run_plugin
+from ox.load import parse_file
 from ox.db import create_db
 from ox.formats import check_movement_count, parse_format
 from ox.plugins import PLUGINS, PluginContext, load_plugins

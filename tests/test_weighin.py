@@ -10,7 +10,7 @@ from ox.builtins.weighin import (
     _windowed_rolling_avg,
     weigh_in_report,
 )
-from ox.cli import load_log
+from ox.load import load_log
 from ox.data import TrainingLog
 from ox.plugins import PluginContext, PlotResult
 
@@ -126,7 +126,7 @@ class TestWeighInReportTable:
 
     def test_unit_conversion(self, log_with_weigh_ins_file, tmp_path):
         """Weigh-in stored as kg should convert to lb correctly."""
-        from ox.cli import parse_file
+        from ox.load import parse_file
         from ox.db import create_db
 
         log = parse_file(log_with_weigh_ins_file)
@@ -187,7 +187,7 @@ class TestWeighInReportPlot:
 
     def test_not_enough_data_message(self, tmp_path):
         """Single weigh-in produces a 'Not enough data' message."""
-        from ox.cli import parse_file
+        from ox.load import parse_file
         from ox.db import create_db
 
         f = tmp_path / "single.ox"
@@ -223,7 +223,7 @@ class TestWeighInReportStats:
 
     def test_no_all_row_for_single_scale(self, log_with_weigh_ins_file, tmp_path):
         """When all entries share one scale (or all are None), no (all) row."""
-        from ox.cli import parse_file
+        from ox.load import parse_file
         from ox.db import create_db
 
         content = "2025-01-01 W 185lb\n2025-01-02 W 184lb\n"
@@ -388,7 +388,8 @@ class TestBrief:
     def _brief(self, tmp_path, lines: str, **kwargs):
         path = tmp_path / "log.ox"
         path.write_text(lines)
-        _log, db, ctx = load_log(path)
+        loaded = load_log(path)
+        db, ctx = loaded.db, loaded.ctx
         try:
             return weigh_in_report(ctx, today=self.TODAY, **kwargs).brief
         finally:

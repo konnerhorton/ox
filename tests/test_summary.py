@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 
 from ox.builtins.summary import DEFAULT_PANELS, startup_enabled, summary_report
-from ox.cli import load_log, show_plugin_list
+from ox.cli import show_plugin_list
+from ox.load import load_log
 from ox.plugins import PLUGINS, Panel, TableResult
 from ox.sql_utils import parse_plugin_args
 
@@ -45,7 +46,8 @@ def _summary(tmp_path, config: str | None = None, extra: str = ""):
     head = f'@plugin "summary" "{config}"\n' if config is not None else ""
     path = tmp_path / "log.ox"
     path.write_text(head + extra + SESSIONS)
-    _log, db, ctx = load_log(path)
+    loaded = load_log(path)
+    db, ctx = loaded.db, loaded.ctx
     try:
         return summary_report(ctx, today=TODAY)
     finally:
@@ -99,7 +101,8 @@ def test_bad_config_still_enabled(tmp_path):
     for config in ("{'enabeld': False}", "{'enabled': 'no'}", "['srpe']"):
         path = tmp_path / "log.ox"
         path.write_text(f'@plugin "summary" "{config}"\n' + SESSIONS)
-        log, db, _ctx = load_log(path)
+        loaded = load_log(path)
+        log, db = loaded.log, loaded.db
         db.close()
         assert startup_enabled(log), config
 
@@ -118,7 +121,8 @@ def test_startup_enabled(tmp_path, config, enabled):
     head = f'@plugin "summary" "{config}"\n' if config else ""
     path = tmp_path / "log.ox"
     path.write_text(head + SESSIONS)
-    log, db, _ctx = load_log(path)
+    loaded = load_log(path)
+    log, db = loaded.log, loaded.db
     db.close()
     assert startup_enabled(log) is enabled
 
@@ -175,7 +179,8 @@ def test_failing_default_panel_shows(tmp_path, monkeypatch):
 
     path = tmp_path / "log.ox"
     path.write_text(SESSIONS)
-    _log, db, ctx = load_log(path)  # loads the plugins, so patch after
+    loaded = load_log(path)  # loads the plugins, so patch after
+    db, ctx = loaded.db, loaded.ctx
     monkeypatch.setitem(PLUGINS, "weighin", {**PLUGINS["weighin"], "fn": broken})
     result = summary_report(ctx, today=TODAY)
     db.close()
@@ -230,7 +235,8 @@ def test_mix_panel_keeps_its_warnings(tmp_path):
 # AC 11
 def test_today_reaches_each_panel():
     today = date(2025, 3, 1)
-    _log, db, ctx = load_log(EXAMPLES / "advanced.ox")
+    loaded = load_log(EXAMPLES / "advanced.ox")
+    db, ctx = loaded.db, loaded.ctx
     try:
         result = summary_report(ctx, today=today)
         by_title = {p.title: p for p in result.panels}

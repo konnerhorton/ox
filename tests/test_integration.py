@@ -8,7 +8,7 @@ Testing philosophy:
 
 import pytest
 from datetime import date
-from ox.cli import parse_file
+from ox.load import parse_file
 
 
 class TestParseFile:
@@ -238,7 +238,7 @@ class TestMixedBWWeightProgressive:
 
     def test_parse_file_with_mixed_bw_weight(self, tmp_path):
         """End-to-end: file with mixed BW/weight progressive parses correctly."""
-        from ox.cli import parse_file
+        from ox.load import parse_file
 
         ox_file = tmp_path / "mixed_bw.ox"
         ox_file.write_text("2025-01-10 T pullup: BW/BW/25lb/50lb 1/1/1/1\n")
@@ -286,7 +286,7 @@ class TestStoredQueryRoundTrip:
     """End-to-end: parse a query_entry, load into DB, retrieve by name."""
 
     def test_stored_query_round_trip(self, log_with_query_file):
-        from ox.cli import parse_file
+        from ox.load import parse_file
         from ox.db import create_db
 
         log = parse_file(log_with_query_file)

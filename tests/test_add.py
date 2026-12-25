@@ -16,7 +16,7 @@ from ox.add import (
     run_add,
     verify,
 )
-from ox.cli import parse_file
+from ox.load import parse_file
 from ox.completion import MovementLineCompleter, SessionNameCompleter
 
 ROOT = """\

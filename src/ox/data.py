@@ -462,7 +462,7 @@ class TrainingLog:
     def plugin_config(self, name: str) -> object | None:
         """The parsed config the log gives plugin `name`, or None if it gives none.
 
-        Set when the log loads (`ox.cli.load_log`): the first
+        Set when the log loads (`ox.load.load_log`): the first
         `@plugin "<name>" "<config>"`, or config on the line loading the
         plugin's file, wins.
         """

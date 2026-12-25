@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 
 from ox.builtins.movements import _fmt_gap, _usual_gap
-from ox.cli import load_log, run_plugin
+from ox.cli import run_plugin
+from ox.load import load_log
 from ox.plugins import PLUGINS, load_plugins
 from ox.sql_utils import parse_plugin_args
 
@@ -93,7 +94,7 @@ def make_ctx(tmp_path, config=None):
     )
     path = tmp_path / "log.ox"
     path.write_text(text)
-    _, _, ctx = load_log(path)
+    ctx = load_log(path).ctx
     return ctx
 
 
@@ -303,7 +304,8 @@ def test_bad_window_through_run_plugin(ctx, capsys):
 # AC 12
 @pytest.mark.parametrize("name", ["example.ox", "advanced.ox"])
 def test_examples(name):
-    _, db, ctx = load_log(EXAMPLES / name)
+    loaded = load_log(EXAMPLES / name)
+    db, ctx = loaded.db, loaded.ctx
     expected = {
         r[0]
         for r in db.execute(
@@ -475,7 +477,7 @@ def _overdue(tmp_path, config: str | None, args: str = "-o overdue", today=OCT31
     head = f'@plugin "movements" "{{{config}}}"\n' if config else ""
     path = tmp_path / "log.ox"
     path.write_text(head + "\n".join(sorted(lines)) + "\n\n" + PLANNED)
-    ctx = load_log(path)[2]
+    ctx = load_log(path).ctx
     entry = PLUGINS["movements"]
     return entry["fn"](ctx, **parse_plugin_args(entry["params"], args), today=today)
 

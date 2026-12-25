@@ -4,7 +4,7 @@ from datetime import date
 
 import pytest
 
-from ox.cli import parse_file
+from ox.load import parse_file
 from ox.data import Note, TrainingSession, TrainingSet, Movement
 from ox.db import create_db
 

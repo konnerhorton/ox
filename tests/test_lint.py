@@ -6,7 +6,8 @@ import pytest
 
 from click.testing import CliRunner
 
-from ox.cli import cli, parse_file
+from ox.cli import cli
+from ox.load import parse_file
 from ox.lint import collect_issues
 from ox.data import Issue
 
