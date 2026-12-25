@@ -139,3 +139,16 @@ living doc and delete it here.
   the registry on first use, define only the units ox needs, or try `pint`'s on-disk cache (`cache_folder`). Any command
   that loads a log with weights needs the registry, so building it later only helps those that don't. Trigger: one-shot
   commands feel slow, or `quick-add` (#30) makes them frequent.
+
+- [ ] **#35 `volume` counts planned sessions.** With 100 lb x 1 done and 200 lb x 1 planned (`completed: false`),
+  `volume -m squat` reports 300 lb over 2 reps (checked 2026-12-24). `wendler531` writes planned sessions, so adding a
+  cycle to the log inflates its volume. `e1rm`, `srpe`, `mix`, `movements` and `progress` leave them out, each with its
+  own check; `volume` has none. Fix `volume`, and consider one place for the rule, so that a new plugin gets it without
+  asking. `STATUS.md` "Open" is out of date here: it says only `srpe` treats planned sessions specially. Trigger: none
+  needed, it's a bug.
+
+- [ ] **#36 `volume` is wrong for weights not in kg or lb.** 1000 g x 1 shows as 1000 lb, where `e1rm` shows 2.2 lb
+  (checked 2026-12-24). The grammar takes `g`, `oz`, `stone`, `t`, `grain`, `ct` and more, but `weight_sql_expr` in
+  `ox.sql_utils` converts only `kilogram` and `pound` (`_DB_UNITS`) and passes other numbers through unchanged. User
+  plugins that call it are wrong the same way. Cover every unit the grammar takes, and fail on one it doesn't know.
+  Trigger: none needed, it's a bug, though the author's log may only use kg and lb.
