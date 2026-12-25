@@ -1102,7 +1102,7 @@ def test_old_data_says_so(tmp_path):
         assert briefs["4 Weight"] == "185.2 lb on 2026-07-12\nnone in last 3 months"
         assert ["last 7 days", "0", "from 2026-10-25"] in cells(pane_text(app))
         assert "█" in lower_text(app)
-        assert "2026-04-" in lower_text(app)  # which weeks have labels varies (#18)
+        assert "2026-04-" in lower_text(app)  # which weeks have labels varies (#33)
         await pilot.press("4")
         await pilot.pause()
         assert pane_text(app).splitlines()[-1] == (

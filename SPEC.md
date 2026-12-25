@@ -25,17 +25,7 @@ What's built, what's open and what's next: [`STATUS.md`](STATUS.md).
 
 ## Direction
 
-### Richer analysis
-
-- Cycle tracking — micro/meso/macro periodization
-- Movement definitions feeding into analysis (e.g. grouping by movement tag)
 - Derived units from the stored duration and distance — pace, speed, and work rate
-
-### Better editor experience
-
-- LSP hover info (movement definitions, recent history for a movement)
-- LSP completions for session templates
-- Snippets for common entry patterns
 
 ## Loading
 

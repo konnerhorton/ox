@@ -26,7 +26,7 @@ ROOT = Path(__file__).parent.parent
 def _recorder(name: str):
     """A stand-in for an `ox.plot` function: one line holding its arguments as JSON.
 
-    Plotext's bar-chart x-labels depend on the hash seed (TODO #18), so plots are
+    Plotext's bar-chart x-labels depend on the hash seed (TODO #33), so plots are
     checked by the data plugins pass to `ox.plot`, not by the rendered lines.
     """
 

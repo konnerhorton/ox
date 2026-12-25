@@ -1,17 +1,17 @@
 # Status
 
-**Next,** in this order (agreed 2026-12-23):
+**Next:** use the new setup for a while before building anything (decided 2026-12-25). Then, in this order:
 
 1. `quick-add`: one-line `ox add` and `ox last` (TODO #30).
 2. `retire-repl`: bare `ox` and `ox <file>` open the TUI when there's a terminal, the REPL code goes, SPEC "CLI"
-   updated. Start it once the new TUI has been used for a while.
+   updated. The summary's `'enabled': False` then means nothing, since the TUI ignores it: settle what to do with it.
 
 Last checkpoint: 3, after repl-summary, 2026-11-25, `acb4910`.
 
 ## Open
 
-- **Planned sessions** (`completed: false`): parsed and queryable; `srpe` leaves them out and warns about their
-  `srpe:` lines (an `X` rating for them is TODO #20); no other analysis treats them specially.
+- **Planned sessions** (`completed: false`): parsed and queryable. `e1rm`, `srpe`, `mix`, `movements` and `progress`
+  leave them out; `volume` counts them, a bug (TODO #35). `srpe` warns about their `srpe:` lines.
 - **Session formats** (`format:`): a first vocabulary, checked by `formats`, lives in `ox.formats`; the grammar,
   LSP and `lint` don't know it yet, and the parsed fields aren't in SQL.
 - **Template blocks** (`@template`): the grammar parses them, nothing processes them, and `format:` has no
